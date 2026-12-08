@@ -2,7 +2,13 @@
 html, body {
   margin: 0;
   padding: 0;
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: #000723;
+  color: #ffffff;
+  font-family: Roboto, Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
+input::placeholder { color: #98a2b3; }
+input:focus { border-color: #FCBF49 !important; box-shadow: 0 0 0 3px rgba(252, 191, 73, 0.25); }
+button:focus-visible, a:focus-visible, input[type="checkbox"]:focus-visible { outline: 3px solid #FCBF49; outline-offset: 2px; }
+input[type="checkbox"] { accent-color: #FCBF49; width: 16px; height: 16px; flex: 0 0 auto; }
+button:hover:not(:disabled) { filter: brightness(1.05); }

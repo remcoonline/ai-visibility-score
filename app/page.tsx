@@ -114,9 +114,12 @@ const isUsPhone = (v: string) => /^[2-9]\d{2}[2-9]\d{6}$/.test(v.replace(/\D/g, 
 const isEmail = (v: string) => /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(v.trim());
 const SITE = 'https://aileadfinders.com';
 
+const BRAND = { navy: '#000723', navy2: '#031126', gold: '#FCBF49', ink: '#003049', body: '#344054', light: '#F0F3F4' };
+const FONT = 'Roboto, Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
+
 const scoreColor = (s: number) => (s >= 75 ? '#10b981' : s >= 50 ? '#f59e0b' : '#ef4444');
 const priorityColor = { high: '#ef4444', medium: '#f59e0b', low: '#64748b' };
-const card: React.CSSProperties = { backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14 };
+const card: React.CSSProperties = { backgroundColor: '#ffffff', border: '1px solid rgba(252,191,73,0.25)', borderRadius: 16, color: '#003049' };
 
 export default function AIVisibilityScannerPage() {
   const [lang, setLang] = useState<Lang>('en');
@@ -238,8 +241,8 @@ export default function AIVisibilityScannerPage() {
     }
   };
 
-  const inputStyle: React.CSSProperties = { width: '100%', padding: '11px 13px', fontSize: 14, borderRadius: 9, border: '1px solid #cbd5e1', outline: 'none', color: '#0f172a', background: '#fff' };
-  const labelStyle: React.CSSProperties = { display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 };
+  const inputStyle: React.CSSProperties = { width: '100%', padding: '12px 16px', fontSize: 14, borderRadius: 10, border: '1px solid #d0d5dd', outline: 'none', color: BRAND.navy2, background: '#fff', fontFamily: FONT };
+  const labelStyle: React.CSSProperties = { display: 'block', fontSize: 13, fontWeight: 500, color: BRAND.ink, marginBottom: 6 };
 
   const handleCopySummary = async () => {
     if (!result) return;
@@ -260,26 +263,27 @@ export default function AIVisibilityScannerPage() {
     <div
       ref={containerRef}
       style={{
-        backgroundColor: '#f8fafc',
-        color: '#0f172a',
-        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        background: `radial-gradient(1200px 400px at 50% -10%, rgba(252,191,73,0.12), transparent 60%), ${BRAND.navy}`,
+        color: '#ffffff',
+        fontFamily: FONT,
         padding: '28px 24px 36px',
+        borderRadius: 16,
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, gap: 12 }}>
-        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', color: '#2563eb', backgroundColor: '#dbeafe', padding: '5px 10px', borderRadius: 999 }}>
+        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', color: BRAND.gold, backgroundColor: 'rgba(252,191,73,0.12)', border: '1px solid rgba(252,191,73,0.35)', padding: '5px 12px', borderRadius: 75 }}>
           {t.badge}
         </span>
-        <div style={{ display: 'inline-flex', backgroundColor: '#e2e8f0', borderRadius: 8, padding: 2 }}>
+        <div style={{ display: 'inline-flex', backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 75, padding: 3 }}>
           {(['en', 'es'] as Lang[]).map((code) => (
             <button
               key={code}
               type="button"
               onClick={() => setLang(code)}
               style={{
-                border: 'none', borderRadius: 6, padding: '4px 10px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                backgroundColor: lang === code ? '#ffffff' : 'transparent',
-                color: lang === code ? '#0f172a' : '#475569',
+                border: 'none', borderRadius: 75, padding: '4px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
+                backgroundColor: lang === code ? BRAND.gold : 'transparent',
+                color: lang === code ? BRAND.navy2 : '#cbd5e1',
                 boxShadow: lang === code ? '0 1px 2px rgba(0,0,0,0.08)' : 'none',
               }}
             >
@@ -290,9 +294,9 @@ export default function AIVisibilityScannerPage() {
       </div>
 
       {view === 'idle' && (
-        <div style={{ ...card, padding: '32px 24px', textAlign: 'center', boxShadow: '0 4px 20px rgba(15,23,42,0.04)' }}>
-          <h1 style={{ fontSize: 28, fontWeight: 800, margin: '0 0 10px' }}>{t.title}</h1>
-          <p style={{ fontSize: 15, lineHeight: 1.55, color: '#475569', maxWidth: 560, margin: '0 auto 24px' }}>{t.subtitle}</p>
+        <div style={{ padding: '18px 8px 10px', textAlign: 'center' }}>
+          <h1 style={{ fontSize: 34, fontWeight: 500, margin: '0 0 10px', color: '#ffffff', letterSpacing: '-0.01em' }}>{t.title}</h1>
+          <p style={{ fontSize: 16, lineHeight: 1.6, color: '#cbd5e1', maxWidth: 580, margin: '0 auto 26px' }}>{t.subtitle}</p>
           <form onSubmit={handleScan} style={{ display: 'flex', flexWrap: 'wrap', gap: 10, maxWidth: 580, margin: '0 auto' }}>
             <input
               type="text"
@@ -301,55 +305,55 @@ export default function AIVisibilityScannerPage() {
               placeholder={t.placeholder}
               required
               aria-label={t.placeholder}
-              style={{ flex: '1 1 280px', padding: '13px 16px', fontSize: 15, borderRadius: 10, border: '1px solid #cbd5e1', outline: 'none', color: '#0f172a' }}
+              style={{ flex: '1 1 280px', padding: '14px 20px', fontSize: 15, borderRadius: 75, border: '1px solid rgba(255,255,255,0.2)', outline: 'none', color: '#ffffff', background: 'rgba(255,255,255,0.06)' }}
             />
-            <button type="submit" style={{ flex: '0 0 auto', padding: '13px 24px', fontSize: 15, fontWeight: 700, borderRadius: 10, border: 'none', backgroundColor: '#2563eb', color: '#ffffff', cursor: 'pointer' }}>
+            <button type="submit" style={{ flex: '0 0 auto', padding: '14px 28px', fontSize: 15, fontWeight: 700, borderRadius: 75, border: 'none', backgroundColor: BRAND.gold, color: BRAND.navy2, cursor: 'pointer', boxShadow: '0 6px 20px rgba(252,191,73,0.3)' }}>
               {t.cta}
             </button>
           </form>
-          {error && <p role="alert" style={{ marginTop: 14, fontSize: 13, color: '#dc2626', fontWeight: 500 }}>{error}</p>}
+          {error && <p role="alert" style={{ marginTop: 14, fontSize: 13, color: '#fca5a5', fontWeight: 500 }}>{error}</p>}
         </div>
       )}
 
       {view === 'scanning' && (
-        <div style={{ ...card, padding: '48px 24px', textAlign: 'center' }}>
-          <div style={{ width: 42, height: 42, margin: '0 auto 18px', borderRadius: '50%', border: '4px solid #dbeafe', borderTopColor: '#2563eb', animation: 'aivs-spin 0.9s linear infinite' }} />
+        <div style={{ padding: '48px 24px', textAlign: 'center' }}>
+          <div style={{ width: 42, height: 42, margin: '0 auto 18px', borderRadius: '50%', border: '4px solid rgba(252,191,73,0.2)', borderTopColor: BRAND.gold, animation: 'aivs-spin 0.9s linear infinite' }} />
           <style>{`@keyframes aivs-spin { to { transform: rotate(360deg); } }`}</style>
-          <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 8px' }}>{t.scanningTitle}</h2>
-          <p style={{ fontSize: 14, color: '#475569', margin: 0 }}>{t.scanSteps[scanStep]}</p>
+          <h2 style={{ fontSize: 20, fontWeight: 500, margin: '0 0 8px', color: '#ffffff' }}>{t.scanningTitle}</h2>
+          <p style={{ fontSize: 14, color: '#cbd5e1', margin: 0 }}>{t.scanSteps[scanStep]}</p>
         </div>
       )}
 
       {view === 'results' && result && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ ...card, padding: 24, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 20 }}>
+          <div style={{ ...card, background: BRAND.navy2, color: '#fff', padding: 24, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 20 }}>
             <div>
-              <div style={{ fontSize: 13, color: '#64748b', fontWeight: 600 }}>{result.domain}</div>
+              <div style={{ fontSize: 13, color: '#cbd5e1', fontWeight: 600 }}>{result.domain}</div>
               <div style={{ fontSize: 36, fontWeight: 800, color: scoreColor(result.overallScore), lineHeight: 1.15, margin: '4px 0' }}>
                 {result.overallScore}
                 <span style={{ fontSize: 18, color: '#94a3b8', fontWeight: 600 }}>/100</span>
               </div>
-              <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 999, backgroundColor: '#f1f5f9', color: scoreColor(result.overallScore) }}>
+              <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 75, backgroundColor: 'rgba(255,255,255,0.08)', color: scoreColor(result.overallScore) }}>
                 {t.gradeLabels[result.grade]}
               </span>
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <button type="button" onClick={handleCopySummary} style={{ padding: '10px 16px', fontSize: 13, fontWeight: 600, borderRadius: 9, border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#0f172a', cursor: 'pointer' }}>
+              <button type="button" onClick={handleCopySummary} style={{ padding: '10px 16px', fontSize: 13, fontWeight: 600, borderRadius: 75, border: '1px solid rgba(255,255,255,0.3)', backgroundColor: 'transparent', color: '#ffffff', cursor: 'pointer' }}>
                 {copied ? t.copiedBtn : t.copyBtn}
               </button>
-              <button type="button" onClick={() => { setResult(null); setView('idle'); }} style={{ padding: '10px 16px', fontSize: 13, fontWeight: 600, borderRadius: 9, border: 'none', backgroundColor: '#0f172a', color: '#ffffff', cursor: 'pointer' }}>
+              <button type="button" onClick={() => { setResult(null); setView('idle'); }} style={{ padding: '10px 16px', fontSize: 13, fontWeight: 600, borderRadius: 75, border: 'none', backgroundColor: BRAND.gold, color: BRAND.navy2, cursor: 'pointer' }}>
                 {t.resetBtn}
               </button>
             </div>
           </div>
 
-          <div style={{ ...card, padding: 22, border: '2px solid #2563eb', boxShadow: '0 6px 24px rgba(37,99,235,0.10)' }}>
+          <div style={{ ...card, padding: 24, border: `2px solid ${BRAND.gold}`, boxShadow: '0 10px 30px rgba(252,191,73,0.18)' }}>
             {leadState === 'sent' ? (
               <p role="status" style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#047857', textAlign: 'center' }}>✓ {t.lead.done}</p>
             ) : (
               <form onSubmit={handleSendReport} noValidate>
-                <h3 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 800 }}>{t.lead.title}</h3>
-                <p style={{ margin: '0 0 16px', fontSize: 13.5, color: '#475569' }}>{t.lead.sub}</p>
+                <h3 style={{ margin: '0 0 4px', fontSize: 20, fontWeight: 500, color: BRAND.ink }}>{t.lead.title}</h3>
+                <p style={{ margin: '0 0 16px', fontSize: 14, color: BRAND.body }}>{t.lead.sub}</p>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
                   <label><span style={labelStyle}>{t.lead.first} *</span>
                     <input style={inputStyle} value={lead.firstName} autoComplete="given-name" onChange={(e) => setLead({ ...lead, firstName: e.target.value })} /></label>
@@ -362,13 +366,13 @@ export default function AIVisibilityScannerPage() {
                 </div>
                 <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={lead.hp} onChange={(e) => setLead({ ...lead, hp: e.target.value })} style={{ position: 'absolute', left: -9999, width: 1, height: 1, opacity: 0 }} />
                 {[['c1', t.lead.consent1], ['c2', t.lead.consent2]].map(([k, txt]) => (
-                  <label key={k} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: 12, fontSize: 11.5, lineHeight: 1.45, color: '#475569', cursor: 'pointer' }}>
+                  <label key={k} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: 12, fontSize: 11.5, lineHeight: 1.45, color: BRAND.body, cursor: 'pointer' }}>
                     <input type="checkbox" style={{ marginTop: 2 }} checked={lead[k as 'c1' | 'c2']} onChange={(e) => setLead({ ...lead, [k]: e.target.checked })} />
                     <span>{txt}</span>
                   </label>
                 ))}
                 {leadErr && <p role="alert" style={{ margin: '12px 0 0', fontSize: 13, color: '#dc2626', fontWeight: 600 }}>{leadErr}</p>}
-                <button type="submit" disabled={leadState === 'sending'} style={{ marginTop: 14, width: '100%', padding: '13px 18px', fontSize: 15, fontWeight: 700, borderRadius: 10, border: 'none', backgroundColor: '#2563eb', color: '#fff', cursor: leadState === 'sending' ? 'wait' : 'pointer', opacity: leadState === 'sending' ? 0.7 : 1 }}>
+                <button type="submit" disabled={leadState === 'sending'} style={{ marginTop: 14, width: '100%', padding: '13px 18px', fontSize: 15, fontWeight: 700, borderRadius: 75, border: 'none', backgroundColor: BRAND.gold, color: BRAND.navy2, cursor: leadState === 'sending' ? 'wait' : 'pointer', opacity: leadState === 'sending' ? 0.7 : 1 }}>
                   {leadState === 'sending' ? t.lead.sending : t.lead.send}
                 </button>
                 <p style={{ margin: '10px 0 0', fontSize: 11.5, textAlign: 'center', color: '#64748b' }}>
@@ -382,13 +386,13 @@ export default function AIVisibilityScannerPage() {
             {result.pillars.map((p) => (
               <div key={p.id} style={{ ...card, borderRadius: 12, padding: 18 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <span style={{ fontSize: 14, fontWeight: 700 }}>{t.pillarNames[p.id]}</span>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: BRAND.ink }}>{t.pillarNames[p.id]}</span>
                   <span style={{ fontSize: 14, fontWeight: 800, color: scoreColor(p.score) }}>{p.score}/100</span>
                 </div>
                 <div style={{ height: 6, width: '100%', backgroundColor: '#e2e8f0', borderRadius: 999, overflow: 'hidden', marginBottom: 12 }}>
                   <div style={{ height: '100%', width: `${p.score}%`, backgroundColor: scoreColor(p.score), transition: 'width 0.5s ease' }} />
                 </div>
-                <ul style={{ margin: 0, paddingLeft: 16, fontSize: 13, color: '#475569', lineHeight: 1.5 }}>
+                <ul style={{ margin: 0, paddingLeft: 16, fontSize: 13, color: BRAND.body, lineHeight: 1.5 }}>
                   {p.findings.map((f, i) => <li key={i} style={{ marginBottom: 4 }}>{f}</li>)}
                 </ul>
               </div>
@@ -397,7 +401,7 @@ export default function AIVisibilityScannerPage() {
 
           {result.recommendations.length > 0 && (
             <div style={{ ...card, borderRadius: 12, padding: 20 }}>
-              <h3 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 12px' }}>{t.recsTitle}</h3>
+              <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 12px', color: BRAND.ink }}>{t.recsTitle}</h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {result.recommendations.map((r, i) => (
                   <div key={i} style={{ padding: '12px 14px', borderRadius: 9, backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderLeft: `4px solid ${priorityColor[r.priority]}` }}>
@@ -405,7 +409,7 @@ export default function AIVisibilityScannerPage() {
                       <span style={{ color: priorityColor[r.priority], fontSize: 11, marginRight: 8 }}>{t.priority[r.priority]}</span>
                       {r.title}
                     </div>
-                    <div style={{ fontSize: 12.5, color: '#475569', marginTop: 3 }}>{r.detail}</div>
+                    <div style={{ fontSize: 12.5, color: BRAND.body, marginTop: 3 }}>{r.detail}</div>
                   </div>
                 ))}
               </div>
