@@ -44,6 +44,20 @@ const COPY = {
     copiedBtn: 'Copied!',
     resetBtn: 'Scan Another URL',
     errorDefault: 'Could not scan that URL. Please check the domain and try again.',
+    lead: {
+      title: 'Email me this report',
+      sub: 'Get the full report with your score and top fixes sent to your inbox.',
+      first: 'First name', last: 'Last name', email: 'Email', phone: 'Phone (US)',
+      phonePh: '(908) 555-1234', emailPh: 'you@company.com',
+      send: 'Email My Report', sending: 'Sending...',
+      done: 'Sent! Check your inbox for your AI Visibility Report.',
+      badEmail: 'Enter a valid email, like name@company.com.',
+      badPhone: 'Enter a valid 10-digit US phone, like (908) 555-1234.',
+      badFirst: 'Enter your first name.',
+      consent1: 'By checking this box, I consent to receive non-marketing text messages from LEGACY ASSOCIATES BUILDERS CORP dba AI Lead Finders about my request, including appointment reminders, account notifications and customer care. Message frequency varies. Message and data rates may apply. Text HELP for assistance, reply STOP to opt out.',
+      consent2: 'By checking this box, I consent to receive marketing and promotional text messages from LEGACY ASSOCIATES BUILDERS CORP dba AI Lead Finders, including special offers, discounts and service updates, at the phone number provided. Message frequency varies. Message and data rates may apply. Text HELP for assistance, reply STOP to opt out. Consent is not a condition of purchase.',
+      privacy: 'Privacy Policy', terms: 'Terms of Service',
+    },
   },
   es: {
     badge: 'AUDITORÍA GRATUITA DE VISIBILIDAD IA',
@@ -70,8 +84,35 @@ const COPY = {
     copiedBtn: '¡Copiado!',
     resetBtn: 'Analizar Otro Sitio',
     errorDefault: 'No se pudo analizar esa URL. Verifica el dominio e intenta de nuevo.',
+    lead: {
+      title: 'Envíame este reporte',
+      sub: 'Recibe el reporte completo con tu puntaje y las mejoras prioritarias en tu correo.',
+      first: 'Nombre', last: 'Apellido', email: 'Correo', phone: 'Teléfono (EE.UU.)',
+      phonePh: '(908) 555-1234', emailPh: 'tu@empresa.com',
+      send: 'Enviar Mi Reporte', sending: 'Enviando...',
+      done: '¡Enviado! Revisa tu correo para ver tu Reporte de Visibilidad IA.',
+      badEmail: 'Ingresa un correo válido, como nombre@empresa.com.',
+      badPhone: 'Ingresa un teléfono de EE.UU. de 10 dígitos, como (908) 555-1234.',
+      badFirst: 'Ingresa tu nombre.',
+      consent1: 'Al marcar esta casilla, acepto recibir mensajes de texto no promocionales de LEGACY ASSOCIATES BUILDERS CORP dba AI Lead Finders sobre mi solicitud, incluyendo recordatorios de citas, notificaciones de cuenta y servicio al cliente. La frecuencia de mensajes varía. Pueden aplicar tarifas de mensajes y datos. Envía HELP para ayuda, responde STOP para cancelar.',
+      consent2: 'Al marcar esta casilla, acepto recibir mensajes de texto promocionales y de marketing de LEGACY ASSOCIATES BUILDERS CORP dba AI Lead Finders, incluyendo ofertas especiales, descuentos y novedades del servicio, al número proporcionado. La frecuencia de mensajes varía. Pueden aplicar tarifas de mensajes y datos. Envía HELP para ayuda, responde STOP para cancelar. El consentimiento no es condición de compra.',
+      privacy: 'Política de Privacidad', terms: 'Términos del Servicio',
+    },
   },
 };
+
+/** Live-formats US numbers as (908) 555-1234. */
+function formatUsPhone(raw: string) {
+  let d = raw.replace(/\D/g, '');
+  if (d.length > 10 && d.startsWith('1')) d = d.slice(1);
+  d = d.slice(0, 10);
+  if (d.length < 4) return d.length ? `(${d}` : '';
+  if (d.length < 7) return `(${d.slice(0, 3)}) ${d.slice(3)}`;
+  return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
+}
+const isUsPhone = (v: string) => /^[2-9]\d{2}[2-9]\d{6}$/.test(v.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''));
+const isEmail = (v: string) => /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(v.trim());
+const SITE = 'https://aileadfinders.com';
 
 const scoreColor = (s: number) => (s >= 75 ? '#10b981' : s >= 50 ? '#f59e0b' : '#ef4444');
 const priorityColor = { high: '#ef4444', medium: '#f59e0b', low: '#64748b' };
@@ -85,11 +126,17 @@ export default function AIVisibilityScannerPage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ScanResponse | null>(null);
   const [copied, setCopied] = useState(false);
+  const [lead, setLead] = useState({ firstName: '', lastName: '', email: '', phone: '', c1: false, c2: false, hp: '' });
+  const [leadErr, setLeadErr] = useState<string | null>(null);
+  const [leadState, setLeadState] = useState<'idle' | 'sending' | 'sent'>('idle');
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Language from ?lang=es|en, else browser locale
   useEffect(() => {
-    const p = new URLSearchParams(window.location.search).get('lang')?.toLowerCase();
+    const qs = new URLSearchParams(window.location.search);
+    const pre = qs.get('url');
+    if (pre) setUrlInput(pre);
+    const p = qs.get('lang')?.toLowerCase();
     if (p === 'es' || p === 'en') setLang(p);
     else if (navigator.language?.toLowerCase().startsWith('es')) setLang('es');
   }, []);
@@ -109,7 +156,7 @@ export default function AIVisibilityScannerPage() {
       ro.disconnect();
       window.removeEventListener('resize', postHeight);
     };
-  }, [view, result, error, lang]);
+  }, [view, result, error, lang, leadState, leadErr]);
 
   // Tell the parent which view is showing so it can scroll (aivs:view)
   useEffect(() => {
@@ -129,6 +176,8 @@ export default function AIVisibilityScannerPage() {
     e.preventDefault();
     if (!urlInput.trim()) return;
     setError(null);
+    setLeadState('idle');
+    setLeadErr(null);
     setView('scanning');
     try {
       const res = await fetch('/api/scan', {
@@ -149,6 +198,48 @@ export default function AIVisibilityScannerPage() {
       setView('idle');
     }
   };
+
+  const handleSendReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!result) return;
+    const L = t.lead;
+    if (!lead.firstName.trim()) return setLeadErr(L.badFirst);
+    if (!isEmail(lead.email)) return setLeadErr(L.badEmail);
+    if (!isUsPhone(lead.phone)) return setLeadErr(L.badPhone);
+    setLeadErr(null);
+    setLeadState('sending');
+    try {
+      const res = await fetch('/api/report', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: result.url,
+          firstName: lead.firstName,
+          lastName: lead.lastName,
+          email: lead.email.trim(),
+          phone: lead.phone,
+          smsTransactional: lead.c1,
+          smsMarketing: lead.c2,
+          company_site: lead.hp,
+          lang,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setLeadErr(data?.error || t.errorDefault);
+        setLeadState('idle');
+        return;
+      }
+      setLeadState('sent');
+      if (window.parent !== window) window.parent.postMessage({ type: 'aivs:lead', score: result.overallScore }, '*');
+    } catch {
+      setLeadErr(t.errorDefault);
+      setLeadState('idle');
+    }
+  };
+
+  const inputStyle: React.CSSProperties = { width: '100%', padding: '11px 13px', fontSize: 14, borderRadius: 9, border: '1px solid #cbd5e1', outline: 'none', color: '#0f172a', background: '#fff' };
+  const labelStyle: React.CSSProperties = { display: 'block', fontSize: 12.5, fontWeight: 600, color: '#334155', marginBottom: 5 };
 
   const handleCopySummary = async () => {
     if (!result) return;
@@ -250,6 +341,41 @@ export default function AIVisibilityScannerPage() {
                 {t.resetBtn}
               </button>
             </div>
+          </div>
+
+          <div style={{ ...card, padding: 22, border: '2px solid #2563eb', boxShadow: '0 6px 24px rgba(37,99,235,0.10)' }}>
+            {leadState === 'sent' ? (
+              <p role="status" style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#047857', textAlign: 'center' }}>✓ {t.lead.done}</p>
+            ) : (
+              <form onSubmit={handleSendReport} noValidate>
+                <h3 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 800 }}>{t.lead.title}</h3>
+                <p style={{ margin: '0 0 16px', fontSize: 13.5, color: '#475569' }}>{t.lead.sub}</p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+                  <label><span style={labelStyle}>{t.lead.first} *</span>
+                    <input style={inputStyle} value={lead.firstName} autoComplete="given-name" onChange={(e) => setLead({ ...lead, firstName: e.target.value })} /></label>
+                  <label><span style={labelStyle}>{t.lead.last}</span>
+                    <input style={inputStyle} value={lead.lastName} autoComplete="family-name" onChange={(e) => setLead({ ...lead, lastName: e.target.value })} /></label>
+                  <label><span style={labelStyle}>{t.lead.email} *</span>
+                    <input style={inputStyle} type="email" inputMode="email" autoComplete="email" placeholder={t.lead.emailPh} value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })} /></label>
+                  <label><span style={labelStyle}>{t.lead.phone} *</span>
+                    <input style={inputStyle} type="tel" inputMode="tel" autoComplete="tel-national" placeholder={t.lead.phonePh} value={lead.phone} onChange={(e) => setLead({ ...lead, phone: formatUsPhone(e.target.value) })} /></label>
+                </div>
+                <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={lead.hp} onChange={(e) => setLead({ ...lead, hp: e.target.value })} style={{ position: 'absolute', left: -9999, width: 1, height: 1, opacity: 0 }} />
+                {[['c1', t.lead.consent1], ['c2', t.lead.consent2]].map(([k, txt]) => (
+                  <label key={k} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: 12, fontSize: 11.5, lineHeight: 1.45, color: '#475569', cursor: 'pointer' }}>
+                    <input type="checkbox" style={{ marginTop: 2 }} checked={lead[k as 'c1' | 'c2']} onChange={(e) => setLead({ ...lead, [k]: e.target.checked })} />
+                    <span>{txt}</span>
+                  </label>
+                ))}
+                {leadErr && <p role="alert" style={{ margin: '12px 0 0', fontSize: 13, color: '#dc2626', fontWeight: 600 }}>{leadErr}</p>}
+                <button type="submit" disabled={leadState === 'sending'} style={{ marginTop: 14, width: '100%', padding: '13px 18px', fontSize: 15, fontWeight: 700, borderRadius: 10, border: 'none', backgroundColor: '#2563eb', color: '#fff', cursor: leadState === 'sending' ? 'wait' : 'pointer', opacity: leadState === 'sending' ? 0.7 : 1 }}>
+                  {leadState === 'sending' ? t.lead.sending : t.lead.send}
+                </button>
+                <p style={{ margin: '10px 0 0', fontSize: 11.5, textAlign: 'center', color: '#64748b' }}>
+                  <a href={`${SITE}/privacy-policy`} target="_blank" rel="noopener" style={{ color: '#475569' }}>{t.lead.privacy}</a> | <a href={`${SITE}/terms-and-conditions`} target="_blank" rel="noopener" style={{ color: '#475569' }}>{t.lead.terms}</a>
+                </p>
+              </form>
+            )}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
