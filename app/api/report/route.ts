@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runScan, type ScanResponse } from '@/lib/scan';
+import { ghlConfigured, upsertLead } from '@/lib/ghl';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -7,11 +8,11 @@ export const maxDuration = 30;
 
 /**
  * Lead capture: re-scans the site server-side (so numbers can't be faked),
- * then posts contact + results to the GoHighLevel Inbound Webhook workflow,
- * which creates/updates the contact, tags it and emails the report from
- * sales@aileadfinders.com.
+ * upserts the contact in GoHighLevel with the results in custom fields,
+ * tags it by score and re-adds the "ai-report-requested" tag. A free
+ * "Contact Tag Added" workflow then emails the report from sales@aileadfinders.com.
  *
- * Env: GHL_WEBHOOK_URL = the workflow's Inbound Webhook URL.
+ * Env: GHL_API_KEY (Private Integration token), optional GHL_LOCATION_ID.
  */
 
 const PILLAR_LABELS = {
@@ -89,8 +90,7 @@ function buildFields(d: ScanResponse, lang: 'en' | 'es') {
 }
 
 export async function POST(req: NextRequest) {
-  const webhook = process.env.GHL_WEBHOOK_URL;
-  if (!webhook) {
+  if (!ghlConfigured()) {
     return NextResponse.json({ error: 'Email delivery is not configured yet.' }, { status: 503 });
   }
 
@@ -124,26 +124,33 @@ export async function POST(req: NextRequest) {
   const scan = await runScan(clean(body?.url, 300));
   if (!scan.ok) return NextResponse.json({ error: scan.error }, { status: scan.status });
 
-  const payload = {
-    first_name: firstName,
-    last_name: lastName,
-    email,
-    phone,
-    language: lang,
-    sms_consent_transactional: body?.smsTransactional === true ? 'yes' : 'no',
-    sms_consent_marketing: body?.smsMarketing === true ? 'yes' : 'no',
-    source: 'AI Visibility Score',
-    ...buildFields(scan.data, lang),
-  };
+  const f = buildFields(scan.data, lang);
+  const tags = [f.grade_tag, 'ai-visibility-lead', lang === 'es' ? 'lang-es' : 'lang-en'];
+  if (body?.smsTransactional === true) tags.push('sms-consent-transactional');
+  if (body?.smsMarketing === true) tags.push('sms-consent-marketing');
 
   try {
-    const res = await fetch(webhook, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+    await upsertLead({
+      firstName,
+      lastName,
+      email,
+      phone,
+      website: f.website,
+      tags,
+      fields: {
+        ai_score: String(f.score),
+        ai_grade: f.grade_label,
+        ai_scanned_website: f.website,
+        ai_crawlers_score: String(f.crawlers_score),
+        ai_schema_score: String(f.schema_score),
+        ai_authority_score: String(f.authority_score),
+        ai_clarity_score: String(f.clarity_score),
+        ai_top_fixes: f.top_fixes_text,
+        ai_report_date: new Date(f.scanned_at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'America/New_York' }),
+      },
     });
-    if (!res.ok) throw new Error(`GHL ${res.status}`);
-  } catch {
+  } catch (err) {
+    console.error('[report] GHL error', err);
     return NextResponse.json(
       { error: lang === 'es' ? 'No pudimos enviar el reporte. Intenta de nuevo.' : 'We could not send your report. Please try again.' },
       { status: 502 }
