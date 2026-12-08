@@ -12,7 +12,9 @@ Free lead-magnet scanner: scores a website 0-100 on how well AI engines
 Optional: in Vercel → Project → Domains, add `score.aileadfinders.com`.
 
 ## Put it on your GoHighLevel page
-Open `ghl-embed.html`, change `APP_URL` to your Vercel URL, paste the whole
+Live app: https://ai-visibility-score-lemon.vercel.app
+
+`ghl-embed.html` already points at the live app. Paste the whole
 block into a GHL **Custom JS/HTML** element, save, publish.
 
 ## Files
