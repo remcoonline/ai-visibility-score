@@ -70,7 +70,9 @@ export async function ensureFields(): Promise<Record<FieldKey, string>> {
     if (ids[f.key]) continue;
     const created = await api(`/locations/${locationId}/customFields`, {
       method: 'POST',
-      body: JSON.stringify({ name: f.name, dataType: f.dataType, model: 'contact', fieldKey: `contact.${f.key}` }),
+      // No fieldKey: GHL derives it from the name ("AI Score" -> contact.ai_score).
+      // Passing "contact.ai_score" made GHL store "contact.contactai_score".
+      body: JSON.stringify({ name: f.name, dataType: f.dataType, model: 'contact' }),
     });
     const cf = created?.customField ?? created;
     if (cf?.id) ids[f.key] = cf.id;
