@@ -23,6 +23,11 @@ export const FIELDS = [
   { key: 'ai_clarity_score', name: 'AI Clarity Score', dataType: 'TEXT' },
   { key: 'ai_top_fixes', name: 'AI Top Fixes', dataType: 'LARGE_TEXT' },
   { key: 'ai_report_date', name: 'AI Report Date', dataType: 'TEXT' },
+  { key: 'ai_score_color', name: 'AI Score Color', dataType: 'TEXT' },
+  { key: 'ai_crawlers_color', name: 'AI Crawlers Color', dataType: 'TEXT' },
+  { key: 'ai_schema_color', name: 'AI Schema Color', dataType: 'TEXT' },
+  { key: 'ai_authority_color', name: 'AI Authority Color', dataType: 'TEXT' },
+  { key: 'ai_clarity_color', name: 'AI Clarity Color', dataType: 'TEXT' },
 ] as const;
 export type FieldKey = (typeof FIELDS)[number]['key'];
 

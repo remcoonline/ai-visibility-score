@@ -146,6 +146,11 @@ export async function POST(req: NextRequest) {
         ai_authority_score: String(f.authority_score),
         ai_clarity_score: String(f.clarity_score),
         ai_top_fixes: f.top_fixes_text,
+        ai_score_color: color(f.score),
+        ai_crawlers_color: color(f.crawlers_score),
+        ai_schema_color: color(f.schema_score),
+        ai_authority_color: color(f.authority_score),
+        ai_clarity_color: color(f.clarity_score),
         ai_report_date: new Date(f.scanned_at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'America/New_York' }),
       },
     });
