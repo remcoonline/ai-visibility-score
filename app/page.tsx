@@ -22,7 +22,8 @@ const COPY = {
   en: {
     badge: 'FREE AI SEARCH & GEO AUDIT',
     title: 'AI Visibility Score',
-    subtitle: 'Stop guessing how AI sees your business. Get an instant Answer Engine Optimization (AEO) readiness score with exact, point-by-point evidence from your live site.',
+    subtitle: 'See how easily ChatGPT, Perplexity, Claude, and Google AI Overviews can crawl, understand, and cite your website.',
+    aeo: 'Stop guessing how AI sees your business. Get an instant Answer Engine Optimization (AEO) readiness score with exact, point-by-point evidence from your live site.',
     subnote: 'Real-time site audit · Takes ~10 seconds',
     placeholder: 'Enter your website URL (e.g. yoursite.com)',
     cta: 'Run Free Scan',
@@ -63,7 +64,8 @@ const COPY = {
   es: {
     badge: 'AUDITORÍA GRATUITA DE VISIBILIDAD IA',
     title: 'Puntaje de Visibilidad IA',
-    subtitle: 'Deja de adivinar cómo te ve la IA. Obtén al instante tu puntaje de preparación AEO (Answer Engine Optimization) con evidencia exacta, punto por punto, de tu sitio en vivo.',
+    subtitle: 'Descubre qué tan fácil pueden rastrear, comprender y citar tu sitio web ChatGPT, Perplexity, Claude y Google AI.',
+    aeo: 'Deja de adivinar cómo te ve la IA. Obtén al instante tu puntaje de preparación AEO (Answer Engine Optimization) con evidencia exacta, punto por punto, de tu sitio en vivo.',
     subnote: 'Auditoría en tiempo real · Toma ~10 segundos',
     placeholder: 'Ingresa tu sitio web (ej. tusitio.com)',
     cta: 'Analizar Gratis',
@@ -298,8 +300,7 @@ export default function AIVisibilityScannerPage() {
       {view === 'idle' && (
         <div style={{ padding: '18px 8px 10px', textAlign: 'center' }}>
           <h1 style={{ fontSize: 34, fontWeight: 500, margin: '0 0 10px', color: '#ffffff', letterSpacing: '-0.01em' }}>{t.title}</h1>
-          <p style={{ fontSize: 16, lineHeight: 1.6, color: '#cbd5e1', maxWidth: 580, margin: '0 auto 8px' }}>{t.subtitle}</p>
-          <p style={{ fontSize: 13, letterSpacing: '0.02em', color: '#FCBF49', margin: '0 auto 26px' }}>{t.subnote}</p>
+          <p style={{ fontSize: 16, lineHeight: 1.6, color: '#cbd5e1', maxWidth: 580, margin: '0 auto 26px' }}>{t.subtitle}</p>
           <form onSubmit={handleScan} style={{ display: 'flex', flexWrap: 'wrap', gap: 10, maxWidth: 580, margin: '0 auto' }}>
             <input
               type="text"
@@ -314,6 +315,8 @@ export default function AIVisibilityScannerPage() {
               {t.cta}
             </button>
           </form>
+          <p style={{ fontSize: 15, lineHeight: 1.6, color: '#cbd5e1', maxWidth: 580, margin: '22px auto 6px' }}>{t.aeo}</p>
+          <p style={{ fontSize: 13, letterSpacing: '0.02em', color: '#FCBF49', margin: '0 auto' }}>{t.subnote}</p>
           {error && <p role="alert" style={{ marginTop: 14, fontSize: 13, color: '#fca5a5', fontWeight: 500 }}>{error}</p>}
         </div>
       )}
