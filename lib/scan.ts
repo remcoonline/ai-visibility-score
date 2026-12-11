@@ -131,7 +131,7 @@ const CATALOG: Record<string, { label: T; fix: T }> = {
   // Pillar 3: clarity
   title_tag: {
     label: { en: 'Title tag states what you are', es: 'La etiqueta title dice qué eres' },
-    fix: { en: 'Write a 30–65 character title that names your service and brand.', es: 'Escribe un title de 30–65 caracteres que nombre tu servicio y tu marca.' },
+    fix: { en: 'Write a 30–70 character title that names your service and brand.', es: 'Escribe un title de 30–70 caracteres que nombre tu servicio y tu marca.' },
   },
   meta_description: {
     label: { en: 'Meta description answers the first question', es: 'La meta descripción responde la primera pregunta' },
@@ -234,11 +234,24 @@ function isPrivateAddress(ip: string): boolean {
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168) ||
       (a === 100 && b >= 64 && b <= 127) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      (a === 192 && b === 0 && Number(ip.split('.')[2]) === 0) ||
       a >= 224
     );
   }
-  const v6 = ip.toLowerCase();
-  if (v6.startsWith('::ffff:')) return isPrivateAddress(v6.slice(7));
+  const v6 = ip.toLowerCase().replace(/^\[|\]$/g, '');
+  // IPv4-mapped / NAT64 forms: ::ffff:1.2.3.4, ::ffff:7f00:1, 64:ff9b::7f00:1
+  const mapped = v6.match(/^(?:::ffff:|64:ff9b::)(.+)$/);
+  if (mapped) {
+    const tail = mapped[1];
+    if (isIP(tail) === 4) return isPrivateAddress(tail);
+    const hex = tail.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hex) {
+      const n = (parseInt(hex[1], 16) << 16) | parseInt(hex[2], 16);
+      return isPrivateAddress([(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.'));
+    }
+    return true;
+  }
   return v6 === '::1' || v6 === '::' || v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80');
 }
 
@@ -309,7 +322,7 @@ export function parseRobots(text: string): { groups: RobotsGroup[]; sitemaps: st
   const sitemaps: string[] = [];
   let current: RobotsGroup | null = null;
   let lastWasAgent = false;
-  for (const rawLine of text.split(/\r?\n/)) {
+  for (const rawLine of text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)) {
     const line = rawLine.split('#')[0].trim();
     if (!line) continue;
     const idx = line.indexOf(':');
@@ -349,7 +362,8 @@ function robotsPatternMatches(pattern: string, path: string): boolean {
 /** RFC 9309 evaluation: most specific group, longest matching rule, ties go to Allow. */
 export function robotsVerdict(groups: RobotsGroup[], bot: string, path = '/'): { allowed: boolean; group: string } {
   const b = bot.toLowerCase();
-  const specific = groups.filter((g) => g.agents.some((a) => a !== '*' && (a === b || b.startsWith(a))));
+  const token = (a: string) => a.split('/')[0].trim();
+  const specific = groups.filter((g) => g.agents.some((a) => a !== '*' && token(a) === b));
   const chosen = specific.length ? specific : groups.filter((g) => g.agents.includes('*'));
   if (!chosen.length) return { allowed: true, group: 'none' };
   const rules = chosen.flatMap((g) => g.rules).filter((r) => r.path !== '' || !r.allow);
@@ -360,7 +374,7 @@ export function robotsVerdict(groups: RobotsGroup[], bot: string, path = '/'): {
     const len = r.path.length;
     if (!best || len > best.len || (len === best.len && r.allow)) best = { allow: r.allow, len };
   }
-  return { allowed: best ? best.allow : true, group: specific.length ? specific[0].agents.find((a) => a !== '*') || b : '*' };
+  return { allowed: best ? best.allow : true, group: specific.length ? bot : '*' };
 }
 
 /* ------------------------------- JSON-LD --------------------------------- */
@@ -400,8 +414,22 @@ const isOrgType = (t: string) => ORG_TYPES.has(t) || /(Business|Store|Organizati
 
 const norm = (s: string) => s.replace(/\s+/g, ' ').trim();
 const bareHost = (h: string) => h.toLowerCase().replace(/^www\./, '');
-const QUESTION_START = /^(how|what|why|who|when|where|which|can|could|do|does|did|is|are|should|will|would|qué|que|cómo|como|cuál|cual|cuáles|por qué|quién|quien|cuándo|cuando|dónde|donde|puedo|puede|es|son|necesito)\b/i;
-const isQuestion = (s: string) => /\?\s*$/.test(s) || /^¿/.test(s) || QUESTION_START.test(s);
+// Explicit "?" / "¿" always counts. Without punctuation, only unambiguous interrogative openers count
+// ("How does…", "Why choose…", "Qué incluye…") — not statements like "Who we are" or "What we do".
+const QUESTION_START = /^(how|why|when|where|which|cómo|por qué|cuándo|dónde|cuál|cuáles|qué|quién|quiénes)(?=\s|$)/i;
+const STATEMENT = /^(who|what)\s+(we|i|you|they|our|us)\b/i;
+const isQuestion = (s: string) => /\?\s*$/.test(s) || /^¿/.test(s) || (QUESTION_START.test(s) && !STATEMENT.test(s));
+/** Joins every text node with a space, so minified HTML (<p>a</p><p>b</p>) is not glued together. */
+function textOf(el: HTMLElement | null | undefined): string {
+  if (!el) return '';
+  const parts: string[] = [];
+  const walk = (n: { nodeType: number; rawText?: string; childNodes?: unknown[]; tagName?: string }) => {
+    if (n.nodeType === 3) parts.push(String((n as { text?: string }).text ?? n.rawText ?? ''));
+    else (n.childNodes as typeof n[] | undefined)?.forEach(walk);
+  };
+  walk(el as unknown as Parameters<typeof walk>[0]);
+  return norm(parts.join(' '));
+}
 
 function mk(lang: Lang, id: string, status: CheckStatus, max: number, evidence: string, partialPoints?: number): CheckResult {
   const c = CATALOG[id];
@@ -456,7 +484,9 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
     const root = parse(html, { comment: false, blockTextElements: { script: true, style: true, noscript: false, pre: true } });
 
     // robots.txt (served by the final host if it moved)
-    const robotsText = robotsRes && robotsRes.ok && !/^\s*<(!doctype|html)/i.test(robotsRes.body) ? robotsRes.body : '';
+    const robotsText = robotsRes && robotsRes.ok && !/^\s*</.test(robotsRes.body) ? robotsRes.body : '';
+    // RFC 9309: 4xx = no rules (allowed); 5xx / unreachable = we cannot tell, so report "unknown" instead of guessing.
+    const robotsUnknown = !robotsRes || robotsRes.status >= 500;
     if (robotsText) files.push('robots.txt');
     const robots = parseRobots(robotsText);
 
@@ -465,7 +495,7 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
     if (llmsRes && llmsRes.ok) {
       const ct = (llmsRes.headers.get('content-type') || '').toLowerCase();
       const body = llmsRes.body.trim();
-      if (!ct.includes('html') && body.length > 20 && !/^<(!doctype|html)/i.test(body)) {
+      if (!ct.includes('html') && body.length > 20 && !body.startsWith('<') && !/<(html|body)\b/i.test(body)) {
         llms = { found: true, hasTitle: /^#\s+\S/m.test(body), links: (body.match(/\]\(https?:\/\/[^)]+\)|https?:\/\/\S+/g) || []).length, chars: body.length };
         files.push('llms.txt');
       }
@@ -473,34 +503,40 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
 
     // sitemap: robots "Sitemap:" lines first, then common locations
     const sitemapCandidates = Array.from(new Set([
-      ...robots.sitemaps.map((s) => { try { return new URL(s, origin).toString(); } catch { return ''; } }).filter(Boolean),
+      ...robots.sitemaps.slice(0, 2).map((s) => { try { return new URL(s, origin).toString(); } catch { return ''; } }).filter(Boolean),
       `${finalUrl.origin}/sitemap.xml`,
       `${finalUrl.origin}/sitemap_index.xml`,
-    ])).slice(0, 4);
-    let sitemap: { url: string; urls: number; viaRobots: boolean } | null = null;
-    let sitemapEmpty: string | null = null;
-    for (const sm of sitemapCandidates) {
-      const r = await safeFetch(sm, 6000, 2_000_000, 'application/xml,text/xml,*/*');
-      if (!r || !r.ok || !/<(urlset|sitemapindex)\b/i.test(r.body)) continue;
+    ]));
+    let sitemap = null as { url: string; urls: number; viaRobots: boolean } | null;
+    let sitemapEmpty = null as string | null;
+    const sitemapResults = await Promise.all(sitemapCandidates.map((sm) => safeFetch(sm, 6000, 2_000_000, 'application/xml,text/xml,*/*')));
+    sitemapCandidates.forEach((sm, i) => {
+      const r = sitemapResults[i];
+      if (sitemap || !r || !r.ok || !/<(urlset|sitemapindex)\b/i.test(r.body)) return;
       const count = (r.body.match(/<loc>/gi) || []).length;
-      if (count > 0) {
-        sitemap = { url: sm, urls: count, viaRobots: robots.sitemaps.some((s) => s.includes(new URL(sm).pathname)) };
-        break;
-      }
-      sitemapEmpty = sm;
-    }
+      if (count > 0) sitemap = { url: sm, urls: count, viaRobots: robots.sitemaps.some((s) => s.includes(new URL(sm).pathname)) };
+      else sitemapEmpty = sitemapEmpty || sm;
+    });
     if (sitemap || sitemapEmpty) files.push('sitemap');
 
     /* ---------- parse page ---------- */
     const head = root.querySelector('head');
-    const meta = (sel: string) => norm(root.querySelector(sel)?.getAttribute('content') || '');
+    const metas = root.querySelectorAll('meta');
+    const meta = (sel: string) => {
+      const m = sel.match(/^meta\[(name|property)="([^"]+)"\]$/);
+      if (!m) return '';
+      const [, attr, val] = m;
+      const el = metas.find((e) => (e.getAttribute(attr) || '').toLowerCase() === val.toLowerCase());
+      return norm(el?.getAttribute('content') || '');
+    };
     const titleText = norm(root.querySelector('title')?.text || '');
-    const metaDesc = meta('meta[name="description"]') || meta('meta[name="Description"]');
+    const metaDesc = meta('meta[name="description"]');
     const ogTitle = meta('meta[property="og:title"]');
     const ogDesc = meta('meta[property="og:description"]');
     const ogImage = meta('meta[property="og:image"]') || meta('meta[name="twitter:image"]');
     const robotsMeta = [meta('meta[name="robots"]'), meta('meta[name="googlebot"]')].join(' ').toLowerCase();
     const xRobots = (page.headers.get('x-robots-tag') || '').toLowerCase();
+    const robotsMetaLc = robotsMeta.toLowerCase();
     const canonicalHref = root.querySelector('link[rel="canonical"]')?.getAttribute('href') || '';
     const iconLink = root.querySelectorAll('link').some((l) => /(^|\s)(icon|shortcut icon|apple-touch-icon)(\s|$)/i.test(l.getAttribute('rel') || ''));
     const htmlLang = root.querySelector('html')?.getAttribute('lang') || '';
@@ -525,12 +561,12 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
     // visible body text
     const body = root.querySelector('body') || root;
     for (const el of body.querySelectorAll('script, style, noscript, template, svg, iframe')) el.remove();
-    const text = norm(body.textContent || '');
+    const text = textOf(body);
     const words = text ? text.split(' ').filter((w) => /[\p{L}\p{N}]/u.test(w)).length : 0;
 
-    const h1s = body.querySelectorAll('h1').map((h) => norm(h.textContent)).filter(Boolean);
-    const h2s = body.querySelectorAll('h2').map((h) => norm(h.textContent)).filter(Boolean);
-    const subHeads = body.querySelectorAll('h2, h3, h4').map((h) => norm(h.textContent)).filter(Boolean);
+    const h1s = body.querySelectorAll('h1').map((h) => textOf(h)).filter(Boolean);
+    const h2s = body.querySelectorAll('h2').map((h) => textOf(h)).filter(Boolean);
+    const subHeads = body.querySelectorAll('h2, h3, h4').map((h) => textOf(h)).filter(Boolean);
     const questionHeads = subHeads.filter(isQuestion);
 
     /* ================= Pillar 1: crawlers (25) ================= */
@@ -539,7 +575,9 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
       mk(lang, 'reachable', 'pass', 4, L(`Homepage answered HTTP ${page.status} in ${(page.ms / 1000).toFixed(1)}s`, `La página respondió HTTP ${page.status} en ${(page.ms / 1000).toFixed(1)}s`))
     );
     crawlers.push(
-      robotsText
+      robotsUnknown
+        ? mk(lang, 'robots_present', 'unknown', 2, L(`robots.txt could not be read (${robotsRes ? `HTTP ${robotsRes.status}` : 'no response'}) — not scored`, `No se pudo leer robots.txt (${robotsRes ? `HTTP ${robotsRes.status}` : 'sin respuesta'}) — no se califica`))
+        : robotsText
         ? mk(lang, 'robots_present', 'pass', 2, L(`Fetched robots.txt, ${robots.groups.length} user-agent group(s)`, `robots.txt leído, ${robots.groups.length} grupo(s) user-agent`))
         : mk(lang, 'robots_present', 'partial', 2, L('No robots.txt found — crawlers default to allowed, but nothing points them to your sitemap', 'No hay robots.txt — los rastreadores entran por defecto, pero nada les indica tu sitemap'), 1)
     );
@@ -554,6 +592,10 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
       ['bot_bingbot', 'Bingbot', 2],
     ];
     for (const [id, bot, pts] of BOTS) {
+      if (robotsUnknown) {
+        crawlers.push(mk(lang, id, 'unknown', pts, L('robots.txt unreadable, so this bot could not be verified', 'robots.txt ilegible, no se pudo verificar este bot')));
+        continue;
+      }
       if (!robotsText) {
         crawlers.push(mk(lang, id, 'pass', pts, L('No robots.txt, so allowed by default', 'Sin robots.txt, permitido por defecto')));
         continue;
@@ -566,7 +608,7 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
           : mk(lang, id, 'fail', pts, L(`robots.txt ${where} blocks the homepage`, `robots.txt ${where} bloquea la página principal`))
       );
     }
-    const noindex = /\bnoindex\b|\bnone\b/.test(robotsMeta) || /\bnoindex\b|\bnone\b/.test(xRobots);
+    const noindex = /\bnoindex\b|\bnone\b/.test(robotsMetaLc) || /\bnoindex\b|\bnone\b/.test(xRobots);
     crawlers.push(
       noindex
         ? mk(lang, 'indexable', 'fail', 2, L(`noindex found (${xRobots.includes('noindex') ? 'X-Robots-Tag header' : 'meta robots'}) — engines are told not to use this page`, `noindex encontrado (${xRobots.includes('noindex') ? 'encabezado X-Robots-Tag' : 'meta robots'}) — se pide a los motores no usar esta página`))
@@ -587,7 +629,8 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
     else if (jsonErrors) schema.push(mk(lang, 'jsonld_present', 'partial', 5, L(`${nodes.length} node(s) parsed, but ${jsonErrors} block(s) are invalid JSON`, `${nodes.length} nodo(s) leídos, pero ${jsonErrors} bloque(s) tienen JSON inválido`), 3));
     else schema.push(mk(lang, 'jsonld_present', 'pass', 5, L(`${nodes.length} JSON-LD node(s) parsed: ${allTypes.slice(0, 6).join(', ')}`, `${nodes.length} nodo(s) JSON-LD leídos: ${allTypes.slice(0, 6).join(', ')}`)));
 
-    const org = nodes.find((n) => typesOf(n).some(isOrgType));
+    const orgScore = (n: Node) => ['name', 'url', 'logo'].filter((k) => n[k]).length;
+    const org = nodes.filter((n) => typesOf(n).some(isOrgType)).sort((a, b) => orgScore(b) - orgScore(a))[0];
     if (!org) schema.push(mk(lang, 'org_schema', 'fail', 5, L('No Organization or business schema found', 'No se encontró schema de Organización o negocio')));
     else {
       const has = (k: string) => Boolean(org[k]);
@@ -609,9 +652,9 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
     );
 
     const sameAs = new Set<string>();
-    for (const n of nodes) {
+    for (const n of nodes.filter((x) => typesOf(x).some((t) => isOrgType(t) || t === 'WebSite'))) {
       const v = n['sameAs'];
-      (Array.isArray(v) ? v : [v]).forEach((x) => typeof x === 'string' && /^https?:\/\//i.test(x) && sameAs.add(x));
+      (Array.isArray(v) ? v : [v]).forEach((x) => typeof x === 'string' && /^https?:\/\//i.test(x) && sameAs.add(x.trim().toLowerCase().replace(/\/+$/, '')));
     }
     const sameAsHosts = Array.from(sameAs).map((u) => { try { return bareHost(new URL(u).hostname); } catch { return u; } });
     schema.push(
@@ -649,9 +692,9 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
     clarity.push(
       !titleText
         ? mk(lang, 'title_tag', 'fail', 4, L('No <title> tag', 'Sin etiqueta <title>'))
-        : tl >= 30 && tl <= 65
+        : tl >= 30 && tl <= 70
           ? mk(lang, 'title_tag', 'pass', 4, `"${titleText}" (${tl} ${L('characters', 'caracteres')})`)
-          : mk(lang, 'title_tag', 'partial', 4, `"${titleText.slice(0, 90)}" (${tl} ${L('characters', 'caracteres')}; ${L('aim for 30–65', 'ideal 30–65')})`, 2)
+          : mk(lang, 'title_tag', 'partial', 4, `"${titleText.slice(0, 90)}" (${tl} ${L('characters', 'caracteres')}; ${L('aim for 30–70', 'ideal 30–70')})`, 2)
     );
     const dl = metaDesc.length;
     clarity.push(
@@ -675,7 +718,7 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
           ? mk(lang, 'question_headings', 'partial', 5, L(`${questionHeads.length} question heading(s): "${questionHeads[0].slice(0, 70)}"`, `${questionHeads.length} encabezado(s) en forma de pregunta: "${questionHeads[0].slice(0, 70)}"`), 2)
           : mk(lang, 'question_headings', 'fail', 5, L('No headings phrased as questions', 'Ningún encabezado escrito como pregunta'))
     );
-    const faqHeading = body.querySelectorAll('h1, h2, h3, h4').some((h) => /\b(faq|faqs|frequently asked|questions|q&a|preguntas)\b/i.test(h.textContent));
+    const faqHeading = body.querySelectorAll('h1, h2, h3, h4').some((h) => /\b(faq|faqs|frequently asked|questions|q&a|preguntas)\b/i.test(textOf(h)));
     const detailsCount = body.querySelectorAll('details').length;
     const faqContainer = body.querySelectorAll('[id], [class]').some((e) => /(^|[-_\s])faqs?([-_\s]|$)/i.test(`${e.getAttribute('id') || ''} ${e.getAttribute('class') || ''}`));
     const visibleFaq = faqHeading || detailsCount >= 3 || faqContainer;
@@ -697,7 +740,7 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
     // Direct answer: first real paragraph after the H1, in reading (DOM) order — not byte position.
     const flow = body.querySelectorAll('h1, p');
     const h1Index = flow.findIndex((e) => e.tagName === 'H1');
-    const parasAfter = flow.slice(h1Index >= 0 ? h1Index + 1 : 0).filter((e) => e.tagName === 'P').map((e) => norm(e.textContent)).filter((t) => t.length >= 40).slice(0, 3);
+    const parasAfter = flow.slice(h1Index >= 0 ? h1Index + 1 : 0).filter((e) => e.tagName === 'P').map((e) => textOf(e)).filter((t) => t.length >= 40).slice(0, 3);
     const lead = parasAfter[0] || '';
     const sentences = lead ? lead.split(/(?<=[.!?])\s+/).filter((s) => s.length > 2).length : 0;
     clarity.push(
@@ -739,7 +782,7 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
           : mk(lang, 'canonical', 'partial', 2, L(`Canonical points to another domain (${cHost || canonicalHref})`, `La canónica apunta a otro dominio (${cHost || canonicalHref})`), 1)
       );
     }
-    const links = body.querySelectorAll('a').map((a) => ({ href: (a.getAttribute('href') || '').toLowerCase(), text: norm(a.textContent).toLowerCase() }));
+    const links = body.querySelectorAll('a').map((a) => ({ href: (a.getAttribute('href') || '').toLowerCase(), text: textOf(a).toLowerCase() }));
     const aboutLink = links.find((l) => /about|nosotros|quienes|company|team|who-we-are/.test(l.href + ' ' + l.text));
     const contactLink = links.find((l) => /contact|contacto|mailto:|tel:/.test(l.href + ' ' + l.text));
     authority.push(
@@ -762,7 +805,7 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
     authority.push(
       bareHost(finalUrl.hostname) === bareHost(targetUrl.hostname)
         ? mk(lang, 'domain_consistent', 'pass', 1, L(`Landed on ${finalUrl.hostname}`, `Llegó a ${finalUrl.hostname}`))
-        : mk(lang, 'domain_consistent', 'partial', 1, L(`${targetUrl.hostname} redirects to ${finalUrl.hostname}`, `${targetUrl.hostname} redirige a ${finalUrl.hostname}`), 0)
+        : mk(lang, 'domain_consistent', 'fail', 1, L(`${targetUrl.hostname} redirects to ${finalUrl.hostname}`, `${targetUrl.hostname} redirige a ${finalUrl.hostname}`))
     );
     authority.push(
       htmlLang
