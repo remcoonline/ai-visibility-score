@@ -4,19 +4,27 @@ import React, { useEffect, useRef, useState } from 'react';
 
 type Lang = 'en' | 'es';
 type ViewState = 'idle' | 'scanning' | 'results';
-type PillarId = 'crawlers' | 'schema' | 'authority' | 'clarity';
+type PillarId = 'crawlers' | 'schema' | 'clarity' | 'authority';
 type Grade = 'AI Ready' | 'Moderate' | 'Needs Work';
+type CheckStatus = 'pass' | 'partial' | 'fail' | 'unknown';
 
-interface PillarResult { id: PillarId; score: number; status: 'pass' | 'warn' | 'fail'; findings: string[] }
+interface CheckResult { id: string; label: string; status: CheckStatus; points: number; max: number; evidence: string; fix?: string }
+interface PillarResult { id: PillarId; score: number; points: number; max: number; status: 'pass' | 'warn' | 'fail'; checks: CheckResult[] }
 interface ScanResponse {
   url: string;
   domain: string;
   overallScore: number;
   grade: Grade;
   scannedAt: string;
+  durationMs: number;
+  filesScanned: string[];
+  passed: number;
+  totalChecks: number;
   pillars: PillarResult[];
-  recommendations: { priority: 'high' | 'medium' | 'low'; title: string; detail: string }[];
+  recommendations: { priority: 'high' | 'medium' | 'low'; title: string; detail: string; checkId: string; pointsAvailable: number }[];
 }
+
+const BOOKING_URL = 'https://api.leadconnectorhq.com/widget/bookings/ai-lead-finders';
 
 const COPY = {
   en: {
@@ -29,19 +37,37 @@ const COPY = {
     cta: 'Run Free Scan',
     scanningTitle: 'Auditing AI Search Readiness...',
     scanSteps: [
-      'Checking robots.txt & AI crawler permissions (GPTBot, ClaudeBot)...',
-      'Inspecting /llms.txt & JSON-LD structured schema...',
-      'Evaluating semantic clarity & LLM citation signals...',
+      'Checking robots.txt for 8 AI crawlers (GPTBot, ClaudeBot, PerplexityBot, Bingbot)...',
+      'Reading llms.txt, sitemap and JSON-LD structured data...',
+      'Testing headings, direct answers and FAQ content...',
+      'Verifying trust signals: HTTPS, canonical, about & contact pages...',
     ],
     gradeLabels: { 'AI Ready': 'AI Ready', Moderate: 'Moderate Visibility', 'Needs Work': 'Needs Optimization' } as Record<Grade, string>,
     pillarNames: {
-      crawlers: 'AI Crawlers & llms.txt',
-      schema: 'Structured Schema & Entities',
-      authority: 'Citation & Authority Signals',
-      clarity: 'Semantic Content Clarity',
+      crawlers: 'AI Crawler Access',
+      schema: 'Structured Data',
+      clarity: 'Answer-Ready Content',
+      authority: 'Trust & Entity Signals',
     } as Record<PillarId, string>,
+    pillarDesc: {
+      crawlers: 'Can ChatGPT, Claude, Perplexity, Gemini and Bing read your site?',
+      schema: 'The machine-readable facts about your business that engines can verify.',
+      clarity: 'Is your page written the way AI engines quote answers?',
+      authority: 'Signals that prove a real, trustworthy company stands behind the site.',
+    } as Record<PillarId, string>,
+    status: { pass: 'Pass', partial: 'Partial', fail: 'Fail', unknown: 'Not measured' } as Record<CheckStatus, string>,
+    summaryLine: (p: number, t: number, f: number, s: string) => `${p} of ${t} checks passed · ${f} files scanned in ${s}s`,
     priority: { high: 'HIGH', medium: 'MEDIUM', low: 'LOW' },
-    recsTitle: 'Top Priority Fixes',
+    recsTitle: 'Start with these fixes',
+    pts: 'pts',
+    allFixes: 'All fixes',
+    showChecks: 'Show all checks',
+    hideChecks: 'Hide checks',
+    fixLabel: 'Fix',
+    ctaTitle: 'Want these fixed for you?',
+    ctaSub: 'AI Lead Finders implements every fix on this list. Book a free strategy call.',
+    ctaBtn: 'Book a Free Call',
+    perfect: 'Every check passed. Your site is fully ready for AI answers.',
     copyBtn: 'Copy Summary',
     copiedBtn: 'Copied!',
     resetBtn: 'Scan Another URL',
@@ -71,19 +97,37 @@ const COPY = {
     cta: 'Analizar Gratis',
     scanningTitle: 'Auditando preparación para motores de IA...',
     scanSteps: [
-      'Verificando robots.txt y permisos para bots de IA (GPTBot, ClaudeBot)...',
-      'Analizando /llms.txt y datos estructurados JSON-LD...',
-      'Evaluando claridad semántica y señales de citación...',
+      'Revisando robots.txt para 8 rastreadores IA (GPTBot, ClaudeBot, PerplexityBot, Bingbot)...',
+      'Leyendo llms.txt, sitemap y datos estructurados JSON-LD...',
+      'Evaluando encabezados, respuestas directas y preguntas frecuentes...',
+      'Verificando señales de confianza: HTTPS, canónica, páginas de nosotros y contacto...',
     ],
     gradeLabels: { 'AI Ready': 'Listo para IA', Moderate: 'Visibilidad Moderada', 'Needs Work': 'Necesita Optimización' } as Record<Grade, string>,
     pillarNames: {
-      crawlers: 'Rastreadores IA y llms.txt',
-      schema: 'Schema Estructurado y Entidades',
-      authority: 'Señales de Autoridad y Citación',
-      clarity: 'Claridad Semántica del Contenido',
+      crawlers: 'Acceso de Rastreadores IA',
+      schema: 'Datos Estructurados',
+      clarity: 'Contenido Listo para Respuestas',
+      authority: 'Señales de Confianza y Entidad',
     } as Record<PillarId, string>,
+    pillarDesc: {
+      crawlers: '¿Pueden ChatGPT, Claude, Perplexity, Gemini y Bing leer tu sitio?',
+      schema: 'Los datos legibles por máquina sobre tu negocio que los motores pueden verificar.',
+      clarity: '¿Tu página está escrita como los motores de IA citan respuestas?',
+      authority: 'Señales que prueban que una empresa real y confiable respalda el sitio.',
+    } as Record<PillarId, string>,
+    status: { pass: 'Aprobado', partial: 'Parcial', fail: 'Falla', unknown: 'No medido' } as Record<CheckStatus, string>,
+    summaryLine: (p: number, t: number, f: number, s: string) => `${p} de ${t} pruebas aprobadas · ${f} archivos analizados en ${s}s`,
     priority: { high: 'ALTA', medium: 'MEDIA', low: 'BAJA' },
-    recsTitle: 'Mejoras Prioritarias',
+    recsTitle: 'Empieza por estas mejoras',
+    pts: 'pts',
+    allFixes: 'Todas las mejoras',
+    showChecks: 'Ver todas las pruebas',
+    hideChecks: 'Ocultar pruebas',
+    fixLabel: 'Solución',
+    ctaTitle: '¿Quieres que lo arreglemos por ti?',
+    ctaSub: 'AI Lead Finders implementa cada mejora de esta lista. Agenda una llamada estratégica gratis.',
+    ctaBtn: 'Agendar Llamada Gratis',
+    perfect: 'Todas las pruebas aprobadas. Tu sitio está listo para las respuestas de IA.',
     copyBtn: 'Copiar Resumen',
     copiedBtn: '¡Copiado!',
     resetBtn: 'Analizar Otro Sitio',
@@ -123,6 +167,8 @@ const FONT = 'Roboto, Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
 
 const scoreColor = (s: number) => (s >= 75 ? '#10b981' : s >= 50 ? '#f59e0b' : '#ef4444');
 const priorityColor = { high: '#ef4444', medium: '#f59e0b', low: '#64748b' };
+const statusColor: Record<CheckStatus, string> = { pass: '#10b981', partial: '#f59e0b', fail: '#ef4444', unknown: '#94a3b8' };
+const statusIcon: Record<CheckStatus, string> = { pass: '✓', partial: '!', fail: '✕', unknown: '?' };
 const card: React.CSSProperties = { backgroundColor: '#ffffff', border: '1px solid rgba(252,191,73,0.25)', borderRadius: 16, color: '#003049' };
 
 export default function AIVisibilityScannerPage() {
@@ -133,6 +179,8 @@ export default function AIVisibilityScannerPage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ScanResponse | null>(null);
   const [copied, setCopied] = useState(false);
+  const [openPillars, setOpenPillars] = useState<Record<string, boolean>>({});
+  const [showAllFixes, setShowAllFixes] = useState(false);
   const [lead, setLead] = useState({ firstName: '', lastName: '', email: '', phone: '', c1: false, c2: false, hp: '' });
   const [leadErr, setLeadErr] = useState<string | null>(null);
   const [leadState, setLeadState] = useState<'idle' | 'sending' | 'sent'>('idle');
@@ -173,15 +221,13 @@ export default function AIVisibilityScannerPage() {
   useEffect(() => {
     if (view !== 'scanning') return;
     setScanStep(0);
-    const id = setInterval(() => setScanStep((s) => (s < 2 ? s + 1 : s)), 900);
+    const id = setInterval(() => setScanStep((s) => (s < 3 ? s + 1 : s)), 1100);
     return () => clearInterval(id);
   }, [view]);
 
   const t = COPY[lang];
 
-  const handleScan = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!urlInput.trim()) return;
+  const runScanRequest = async (url: string, scanLang: Lang) => {
     setError(null);
     setLeadState('idle');
     setLeadErr(null);
@@ -190,7 +236,7 @@ export default function AIVisibilityScannerPage() {
       const res = await fetch('/api/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: urlInput.trim() }),
+        body: JSON.stringify({ url, lang: scanLang }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -199,11 +245,26 @@ export default function AIVisibilityScannerPage() {
         return;
       }
       setResult(data);
+      setOpenPillars({});
+      setShowAllFixes(false);
       setView('results');
     } catch {
       setError(t.errorDefault);
       setView('idle');
     }
+  };
+
+  const handleScan = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!urlInput.trim()) return;
+    runScanRequest(urlInput.trim(), lang);
+  };
+
+  // Switching language on the results screen re-runs the scan so evidence and fixes are translated.
+  const switchLang = (code: Lang) => {
+    if (code === lang) return;
+    setLang(code);
+    if (view === 'results' && result) runScanRequest(result.url, code);
   };
 
   const handleSendReport = async (e: React.FormEvent) => {
@@ -252,7 +313,9 @@ export default function AIVisibilityScannerPage() {
     if (!result) return;
     const summary = [
       `AI Visibility Score — ${result.domain}: ${result.overallScore}/100 (${t.gradeLabels[result.grade]})`,
-      ...result.pillars.map((p) => `- ${t.pillarNames[p.id]}: ${p.score}/100`),
+      t.summaryLine(result.passed, result.totalChecks, result.filesScanned.length, (result.durationMs / 1000).toFixed(1)),
+      ...result.pillars.map((p) => `- ${t.pillarNames[p.id]}: ${p.points}/${p.max}`),
+      ...result.recommendations.slice(0, 3).map((r, i) => `${i + 1}. ${r.title}`),
     ].join('\n');
     try {
       await navigator.clipboard.writeText(summary);
@@ -283,7 +346,7 @@ export default function AIVisibilityScannerPage() {
             <button
               key={code}
               type="button"
-              onClick={() => setLang(code)}
+              onClick={() => switchLang(code)}
               style={{
                 border: 'none', borderRadius: 75, padding: '4px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
                 backgroundColor: lang === code ? BRAND.gold : 'transparent',
@@ -342,6 +405,9 @@ export default function AIVisibilityScannerPage() {
               <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 75, backgroundColor: 'rgba(255,255,255,0.08)', color: scoreColor(result.overallScore) }}>
                 {t.gradeLabels[result.grade]}
               </span>
+              <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 8 }}>
+                {t.summaryLine(result.passed, result.totalChecks, result.filesScanned.length, (result.durationMs / 1000).toFixed(1))}
+              </div>
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button type="button" onClick={handleCopySummary} style={{ padding: '10px 16px', fontSize: 13, fontWeight: 600, borderRadius: 75, border: '1px solid rgba(255,255,255,0.3)', backgroundColor: 'transparent', color: '#ffffff', cursor: 'pointer' }}>
@@ -351,6 +417,43 @@ export default function AIVisibilityScannerPage() {
                 {t.resetBtn}
               </button>
             </div>
+          </div>
+
+          <div style={{ ...card, borderRadius: 12, padding: 20 }}>
+            <h3 style={{ fontSize: 17, fontWeight: 700, margin: '0 0 12px', color: BRAND.ink }}>{t.recsTitle}</h3>
+            {result.recommendations.length === 0 ? (
+              <p style={{ margin: 0, fontSize: 14, fontWeight: 600, color: '#047857' }}>✓ {t.perfect}</p>
+            ) : (
+              <>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {(showAllFixes ? result.recommendations : result.recommendations.slice(0, 3)).map((r, i) => (
+                    <div key={r.checkId} style={{ display: 'flex', gap: 12, padding: '12px 14px', borderRadius: 10, backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderLeft: `4px solid ${priorityColor[r.priority]}` }}>
+                      <div style={{ fontSize: 13, fontWeight: 800, color: BRAND.ink, minWidth: 22 }}>{String(i + 1).padStart(2, '0')}</div>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 700, color: BRAND.ink }}>
+                          <span style={{ color: priorityColor[r.priority], fontSize: 11, marginRight: 8 }}>{t.priority[r.priority]}</span>
+                          {r.title}
+                        </div>
+                        <div style={{ fontSize: 12.5, color: BRAND.body, marginTop: 3 }}>{r.detail}</div>
+                      </div>
+                      <div style={{ fontSize: 12, fontWeight: 800, color: '#047857', whiteSpace: 'nowrap' }}>+{r.pointsAvailable} {t.pts}</div>
+                    </div>
+                  ))}
+                </div>
+                {result.recommendations.length > 3 && (
+                  <button type="button" onClick={() => setShowAllFixes(!showAllFixes)} style={{ marginTop: 10, background: 'none', border: 'none', color: BRAND.ink, fontWeight: 700, fontSize: 13, cursor: 'pointer', padding: 0 }}>
+                    {showAllFixes ? '−' : '+'} {t.allFixes} ({result.recommendations.length})
+                  </button>
+                )}
+                <div style={{ marginTop: 14, padding: 16, borderRadius: 12, background: BRAND.navy2, color: '#fff', display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div>
+                    <div style={{ fontSize: 15, fontWeight: 700 }}>{t.ctaTitle}</div>
+                    <div style={{ fontSize: 13, color: '#cbd5e1' }}>{t.ctaSub}</div>
+                  </div>
+                  <a href={BOOKING_URL} target="_blank" rel="noopener" style={{ padding: '11px 20px', borderRadius: 75, background: BRAND.gold, color: BRAND.navy2, fontWeight: 700, fontSize: 14, textDecoration: 'none' }}>{t.ctaBtn}</a>
+                </div>
+              </>
+            )}
           </div>
 
           <div style={{ ...card, padding: 24, border: `2px solid ${BRAND.gold}`, boxShadow: '0 10px 30px rgba(252,191,73,0.18)' }}>
@@ -388,39 +491,47 @@ export default function AIVisibilityScannerPage() {
             )}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
-            {result.pillars.map((p) => (
-              <div key={p.id} style={{ ...card, borderRadius: 12, padding: 18 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <span style={{ fontSize: 14, fontWeight: 700, color: BRAND.ink }}>{t.pillarNames[p.id]}</span>
-                  <span style={{ fontSize: 14, fontWeight: 800, color: scoreColor(p.score) }}>{p.score}/100</span>
-                </div>
-                <div style={{ height: 6, width: '100%', backgroundColor: '#e2e8f0', borderRadius: 999, overflow: 'hidden', marginBottom: 12 }}>
-                  <div style={{ height: '100%', width: `${p.score}%`, backgroundColor: scoreColor(p.score), transition: 'width 0.5s ease' }} />
-                </div>
-                <ul style={{ margin: 0, paddingLeft: 16, fontSize: 13, color: BRAND.body, lineHeight: 1.5 }}>
-                  {p.findings.map((f, i) => <li key={i} style={{ marginBottom: 4 }}>{f}</li>)}
-                </ul>
-              </div>
-            ))}
-          </div>
-
-          {result.recommendations.length > 0 && (
-            <div style={{ ...card, borderRadius: 12, padding: 20 }}>
-              <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 12px', color: BRAND.ink }}>{t.recsTitle}</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {result.recommendations.map((r, i) => (
-                  <div key={i} style={{ padding: '12px 14px', borderRadius: 9, backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', borderLeft: `4px solid ${priorityColor[r.priority]}` }}>
-                    <div style={{ fontSize: 13, fontWeight: 700 }}>
-                      <span style={{ color: priorityColor[r.priority], fontSize: 11, marginRight: 8 }}>{t.priority[r.priority]}</span>
-                      {r.title}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {result.pillars.map((p) => {
+              const open = openPillars[p.id] ?? p.checks.some((c) => c.status !== 'pass');
+              return (
+                <div key={p.id} style={{ ...card, borderRadius: 12, padding: 18 }}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenPillars({ ...openPillars, [p.id]: !open })}
+                    aria-expanded={open}
+                    style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 6 }}>
+                      <span style={{ fontSize: 15, fontWeight: 700, color: BRAND.ink }}>{open ? '▾' : '▸'} {t.pillarNames[p.id]}</span>
+                      <span style={{ fontSize: 15, fontWeight: 800, color: scoreColor(p.score), whiteSpace: 'nowrap' }}>{p.points} / {p.max}</span>
                     </div>
-                    <div style={{ fontSize: 12.5, color: BRAND.body, marginTop: 3 }}>{r.detail}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+                    <div style={{ fontSize: 12.5, color: '#64748b', marginBottom: 10 }}>{t.pillarDesc[p.id]}</div>
+                    <div style={{ height: 6, width: '100%', backgroundColor: '#e2e8f0', borderRadius: 999, overflow: 'hidden' }}>
+                      <div style={{ height: '100%', width: `${p.score}%`, backgroundColor: scoreColor(p.score), transition: 'width 0.5s ease' }} />
+                    </div>
+                  </button>
+                  {open && (
+                    <ul style={{ listStyle: 'none', margin: '14px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {p.checks.map((c) => (
+                        <li key={c.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', paddingTop: 10, borderTop: '1px solid #eef2f6' }}>
+                          <span aria-hidden="true" style={{ flex: '0 0 22px', height: 22, borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, color: '#fff', backgroundColor: statusColor[c.status] }}>{statusIcon[c.status]}</span>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                              <span style={{ fontSize: 13.5, fontWeight: 700, color: BRAND.ink }}>{c.label}</span>
+                              <span style={{ fontSize: 11.5, fontWeight: 700, color: statusColor[c.status], whiteSpace: 'nowrap' }}>{t.status[c.status]} · {c.points}/{c.max}</span>
+                            </div>
+                            <div style={{ fontSize: 12.5, color: BRAND.body, marginTop: 2, overflowWrap: 'anywhere' }}>{c.evidence}</div>
+                            {c.fix && <div style={{ fontSize: 12.5, color: BRAND.ink, marginTop: 4 }}><b>{t.fixLabel}:</b> {c.fix}</div>}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

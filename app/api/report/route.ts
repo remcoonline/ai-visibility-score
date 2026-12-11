@@ -16,8 +16,8 @@ export const maxDuration = 30;
  */
 
 const PILLAR_LABELS = {
-  en: { crawlers: 'AI Crawlers & llms.txt', schema: 'Structured Schema & Entities', authority: 'Citation & Authority Signals', clarity: 'Semantic Content Clarity' },
-  es: { crawlers: 'Rastreadores IA y llms.txt', schema: 'Schema Estructurado y Entidades', authority: 'Señales de Autoridad y Citación', clarity: 'Claridad Semántica del Contenido' },
+  en: { crawlers: 'AI Crawler Access', schema: 'Structured Data', clarity: 'Answer-Ready Content', authority: 'Trust & Entity Signals' },
+  es: { crawlers: 'Acceso de Rastreadores IA', schema: 'Datos Estructurados', clarity: 'Contenido Listo para Respuestas', authority: 'Señales de Confianza y Entidad' },
 } as const;
 
 const GRADE_LABELS = {
@@ -50,7 +50,7 @@ function buildFields(d: ScanResponse, lang: 'en' | 'es') {
   const P = PILLAR_LABELS[lang];
   const pillar = (id: keyof typeof P) => d.pillars.find((p) => p.id === id)?.score ?? 0;
   const fixesText = d.recommendations.length
-    ? d.recommendations.map((r, i) => `${i + 1}. [${r.priority.toUpperCase()}] ${r.title}: ${r.detail}`).join('\n')
+    ? d.recommendations.slice(0, 8).map((r, i) => `${i + 1}. [${r.priority.toUpperCase()} · +${r.pointsAvailable} pts] ${r.title} (${r.detail})`).join('\n')
     : lang === 'es' ? 'Sin mejoras críticas. ¡Buen trabajo!' : 'No critical fixes. Nice work!';
   const fixesHtml = d.recommendations.length
     ? '<ol style="padding-left:18px;margin:0">' +
@@ -59,7 +59,7 @@ function buildFields(d: ScanResponse, lang: 'en' | 'es') {
         .join('') +
       '</ol>'
     : `<p>${esc(fixesText)}</p>`;
-  const pillarsText = d.pillars.map((p) => `${P[p.id]}: ${p.score}/100`).join('\n');
+  const pillarsText = d.pillars.map((p) => `${P[p.id]}: ${p.points}/${p.max}`).join('\n');
   const pillarsHtml =
     '<table role="presentation" style="width:100%;border-collapse:collapse">' +
     d.pillars
@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: lang === 'es' ? 'Ingresa tu nombre.' : 'Please enter your first name.' }, { status: 400 });
   }
 
-  const scan = await runScan(clean(body?.url, 300));
+  const scan = await runScan(clean(body?.url, 300), lang);
   if (!scan.ok) return NextResponse.json({ error: scan.error }, { status: scan.status });
 
   const f = buildFields(scan.data, lang);
