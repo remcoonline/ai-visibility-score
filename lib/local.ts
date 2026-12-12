@@ -18,8 +18,9 @@ const typesOf = (n: Node): string[] => {
   return (Array.isArray(t) ? t : [t]).filter((x): x is string => typeof x === 'string');
 };
 
+// "Service" alone is a schema.org offering (what you sell), not a business type, so it needs a prefix (e.g. CleaningService).
 const isLocalType = (t: string) =>
-  LOCAL_TYPES.includes(t) || /(Business|Contractor|Service|Agent|Agency|Store|Shop|Office|Clinic)$/.test(t) && !/^(WebSite|WebPage|Organization)$/.test(t);
+  LOCAL_TYPES.includes(t) || /^[A-Z][A-Za-z]+(Business|Contractor|Service|Agent|Agency|Store|Shop|Office|Clinic)$/.test(t);
 
 export interface LocalInfo {
   businessName: string;
@@ -83,7 +84,7 @@ export function scoreLocal(html: string, visibleText: string, nodes: Node[]): Lo
   // 1. LocalBusiness-type schema (25)
   if (localSchema) {
     score += 25;
-    findings.push(`Local business schema detected (${allTypes.filter(isLocalType).slice(0, 2).join(', ')}).`);
+    findings.push(`Local business schema detected (${[...new Set(allTypes.filter(isLocalType))].slice(0, 2).join(', ')}).`);
   } else if (addr) {
     score += 10;
     findings.push('Organization schema has an address, but no LocalBusiness type.');
