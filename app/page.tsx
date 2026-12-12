@@ -400,7 +400,7 @@ export default function AIVisibilityScannerPage() {
             )}
           </div>
 
-          <style>{`.aivs-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}@media(max-width:900px){.aivs-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.aivs-grid{grid-template-columns:1fr}}`}</style>
+          <style>{`.aivs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media(max-width:560px){.aivs-grid{grid-template-columns:1fr}}`}</style>
           <div className="aivs-grid">
             {result.pillars.map((p) => (
               <div key={p.id} style={{ ...card, borderRadius: 12, padding: 18 }}>
