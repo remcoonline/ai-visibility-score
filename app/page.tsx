@@ -283,6 +283,8 @@ export default function AIVisibilityScannerPage() {
         color: '#ffffff',
         fontFamily: FONT,
         padding: '28px 24px 36px',
+        maxWidth: 740,
+        margin: '0 auto',
         borderRadius: 16,
       }}
     >
