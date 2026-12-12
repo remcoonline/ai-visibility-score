@@ -1,12 +1,16 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
+import { scoreLocal } from './local';
+import { runAiMentions } from './ai-mentions';
 
 
 export interface PillarResult {
-  id: 'crawlers' | 'schema' | 'authority' | 'clarity';
+  id: 'crawlers' | 'schema' | 'authority' | 'clarity' | 'local' | 'mentions';
   score: number;
   status: 'pass' | 'warn' | 'fail';
   findings: string[];
+  /** true when the pillar could not run (e.g. no AI key): excluded from the overall score */
+  skipped?: boolean;
 }
 
 export interface ScanResponse {
@@ -156,7 +160,10 @@ export type ScanResult =
   | { ok: true; status: 200; data: ScanResponse }
   | { ok: false; status: number; error: string };
 
-export async function runScan(rawUrl: string): Promise<ScanResult> {
+/** Overall weights (sum 100). Skipped pillars are dropped and the rest re-normalized. */
+export const WEIGHTS: Record<PillarResult['id'], number> = { crawlers: 15, schema: 20, authority: 15, clarity: 15, local: 15, mentions: 20 };
+
+export async function runScan(rawUrl: string, opts: { aiAllowed?: boolean } = {}): Promise<ScanResult> {
   try {
     const targetUrl = normalizeUrl(rawUrl ?? '');
     if (!targetUrl) {
@@ -316,8 +323,21 @@ export async function runScan(rawUrl: string): Promise<ScanResult> {
     }
     clarityScore = clamp(clarityScore);
 
-    const overallScore = Math.round(crawlerScore * 0.25 + schemaScore * 0.3 + authorityScore * 0.2 + clarityScore * 0.25);
-    const grade: ScanResponse['grade'] = overallScore >= 75 ? 'AI Ready' : overallScore >= 50 ? 'Moderate' : 'Needs Work';
+    // PILLAR 5: Local presence (15%)
+    const local = scoreLocal(html, textOnly, schemas);
+
+    // PILLAR 6: Live AI mentions (20%): real answers from ChatGPT / Perplexity
+    const title = html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] ?? '';
+    const metaDesc = html.match(/<meta[^>]*name=["']description["'][^>]*content=["']([^"']+)["']/i)?.[1]
+      ?? html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*name=["']description["']/i)?.[1] ?? '';
+    const h1 = (html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1] ?? '').replace(/<[^>]+>/g, ' ');
+    const description = [title, metaDesc, h1].map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 600)
+      || textOnly.slice(0, 600);
+    const mentions = opts.aiAllowed === false
+      ? { configured: false, score: 0, findings: ['Live AI test limit reached for now. Scan again later.'], recommendedBy: [] as string[], testedEngines: [] as string[], recognized: false, category: '', competitors: [] as string[] }
+      : await runAiMentions({ domain: targetUrl.hostname, businessName: local.info.businessName, city: local.info.city, region: local.info.region, description });
+    const mentionsSkipped = !mentions.configured || mentions.testedEngines.length === 0;
+
     const getStatus = (s: number): PillarResult['status'] => (s >= 75 ? 'pass' : s >= 50 ? 'warn' : 'fail');
 
     const pillars: PillarResult[] = [
@@ -325,7 +345,14 @@ export async function runScan(rawUrl: string): Promise<ScanResult> {
       { id: 'schema', score: schemaScore, status: getStatus(schemaScore), findings: schemaFindings },
       { id: 'authority', score: authorityScore, status: getStatus(authorityScore), findings: authorityFindings },
       { id: 'clarity', score: clarityScore, status: getStatus(clarityScore), findings: clarityFindings },
+      { id: 'local', score: local.score, status: getStatus(local.score), findings: local.findings },
+      { id: 'mentions', score: mentions.score, status: mentionsSkipped ? 'warn' : getStatus(mentions.score), findings: mentions.findings, ...(mentionsSkipped ? { skipped: true } : {}) },
     ];
+
+    const counted = pillars.filter((p) => !p.skipped);
+    const weightSum = counted.reduce((a, p) => a + WEIGHTS[p.id], 0);
+    const overallScore = Math.round(counted.reduce((a, p) => a + p.score * WEIGHTS[p.id], 0) / weightSum);
+    const grade: ScanResponse['grade'] = overallScore >= 75 ? 'AI Ready' : overallScore >= 50 ? 'Moderate' : 'Needs Work';
 
     const recommendations: ScanResponse['recommendations'] = [];
     if (schemas.length === 0) {
@@ -336,6 +363,21 @@ export async function runScan(rawUrl: string): Promise<ScanResult> {
     }
     if (robotsText && checkRobotsForBots(robotsText).blockedBots.length > 0) {
       recommendations.push({ priority: 'high', title: 'Unblock AI crawlers in robots.txt', detail: 'Allow GPTBot, ClaudeBot, PerplexityBot and OAI-SearchBot so answer engines can read and cite your pages.' });
+    }
+    if (!mentionsSkipped && mentions.recommendedBy.length === 0) {
+      recommendations.push({ priority: 'high', title: 'Get recommended by AI answer engines', detail: `${mentions.testedEngines.join(' and ')} recommended other businesses for your service area. Build citations, reviews and local content so AI names you.` });
+    }
+    if (!local.flags.localSchema) {
+      recommendations.push({ priority: 'high', title: 'Add LocalBusiness schema with address, phone and service area', detail: 'Tell AI engines exactly what you do and where, using a LocalBusiness (or subtype) JSON-LD block.' });
+    }
+    if (!local.flags.gbp) {
+      recommendations.push({ priority: 'medium', title: 'Link your Google Business Profile', detail: 'Add your Google Maps / Business Profile link to the site and to schema sameAs. AI local answers lean on it heavily.' });
+    }
+    if (!local.flags.reviews) {
+      recommendations.push({ priority: 'medium', title: 'Show reviews and star ratings', detail: 'Add review schema (aggregateRating) or link your Google, Yelp or BBB profiles so AI sees social proof.' });
+    }
+    if (local.flags.address && local.flags.phone && !local.flags.napConsistent) {
+      recommendations.push({ priority: 'low', title: 'Make name, address & phone match everywhere', detail: 'Use identical NAP details in your schema, footer and directory listings.' });
     }
     if (!hasLlmsTxt) {
       recommendations.push({ priority: 'medium', title: 'Publish an /llms.txt file at your domain root', detail: 'Provide a clean Markdown index of your core services, pricing, and docs for AI answer engines.' });

@@ -4,10 +4,10 @@ import React, { useEffect, useRef, useState } from 'react';
 
 type Lang = 'en' | 'es';
 type ViewState = 'idle' | 'scanning' | 'results';
-type PillarId = 'crawlers' | 'schema' | 'authority' | 'clarity';
+type PillarId = 'crawlers' | 'schema' | 'authority' | 'clarity' | 'local' | 'mentions';
 type Grade = 'AI Ready' | 'Moderate' | 'Needs Work';
 
-interface PillarResult { id: PillarId; score: number; status: 'pass' | 'warn' | 'fail'; findings: string[] }
+interface PillarResult { id: PillarId; score: number; status: 'pass' | 'warn' | 'fail'; findings: string[]; skipped?: boolean }
 interface ScanResponse {
   url: string;
   domain: string;
@@ -24,7 +24,7 @@ const COPY = {
     title: 'AI Visibility Score',
     subtitle: 'See how easily ChatGPT, Perplexity, Claude, and Google AI Overviews can crawl, understand, and cite your website.',
     aeo: 'Stop guessing how AI sees your business. Get an instant Answer Engine Optimization (AEO) readiness score with exact, point-by-point evidence from your live site.',
-    subnote: 'Real-time site audit · Takes ~10 seconds',
+    subnote: 'Real-time site audit · Takes ~20 seconds',
     placeholder: 'Enter your website URL (e.g. yoursite.com)',
     cta: 'Run Free Scan',
     scanningTitle: 'Auditing AI Search Readiness...',
@@ -32,6 +32,8 @@ const COPY = {
       'Checking robots.txt & AI crawler permissions (GPTBot, ClaudeBot)...',
       'Inspecting /llms.txt & JSON-LD structured schema...',
       'Evaluating semantic clarity & LLM citation signals...',
+      'Checking local presence: address, phone, Google profile & reviews...',
+      'Asking ChatGPT & Perplexity who they recommend in your area...',
     ],
     gradeLabels: { 'AI Ready': 'AI Ready', Moderate: 'Moderate Visibility', 'Needs Work': 'Needs Optimization' } as Record<Grade, string>,
     pillarNames: {
@@ -39,7 +41,11 @@ const COPY = {
       schema: 'Structured Schema & Entities',
       authority: 'Citation & Authority Signals',
       clarity: 'Semantic Content Clarity',
+      local: 'Local Presence',
+      mentions: 'Live AI Mentions',
     } as Record<PillarId, string>,
+    na: 'N/A',
+    liveBadge: 'LIVE',
     priority: { high: 'HIGH', medium: 'MEDIUM', low: 'LOW' },
     recsTitle: 'Top Priority Fixes',
     copyBtn: 'Copy Summary',
@@ -66,7 +72,7 @@ const COPY = {
     title: 'Puntaje de Visibilidad IA',
     subtitle: 'Descubre qué tan fácil pueden rastrear, comprender y citar tu sitio web ChatGPT, Perplexity, Claude y Google AI.',
     aeo: 'Deja de adivinar cómo te ve la IA. Obtén al instante tu puntaje de preparación AEO (Answer Engine Optimization) con evidencia exacta, punto por punto, de tu sitio en vivo.',
-    subnote: 'Auditoría en tiempo real · Toma ~10 segundos',
+    subnote: 'Auditoría en tiempo real · Toma ~20 segundos',
     placeholder: 'Ingresa tu sitio web (ej. tusitio.com)',
     cta: 'Analizar Gratis',
     scanningTitle: 'Auditando preparación para motores de IA...',
@@ -74,6 +80,8 @@ const COPY = {
       'Verificando robots.txt y permisos para bots de IA (GPTBot, ClaudeBot)...',
       'Analizando /llms.txt y datos estructurados JSON-LD...',
       'Evaluando claridad semántica y señales de citación...',
+      'Revisando presencia local: dirección, teléfono, perfil de Google y reseñas...',
+      'Preguntando a ChatGPT y Perplexity a quién recomiendan en tu zona...',
     ],
     gradeLabels: { 'AI Ready': 'Listo para IA', Moderate: 'Visibilidad Moderada', 'Needs Work': 'Necesita Optimización' } as Record<Grade, string>,
     pillarNames: {
@@ -81,7 +89,11 @@ const COPY = {
       schema: 'Schema Estructurado y Entidades',
       authority: 'Señales de Autoridad y Citación',
       clarity: 'Claridad Semántica del Contenido',
+      local: 'Presencia Local',
+      mentions: 'Menciones en IA en Vivo',
     } as Record<PillarId, string>,
+    na: 'N/D',
+    liveBadge: 'EN VIVO',
     priority: { high: 'ALTA', medium: 'MEDIA', low: 'BAJA' },
     recsTitle: 'Mejoras Prioritarias',
     copyBtn: 'Copiar Resumen',
@@ -173,7 +185,7 @@ export default function AIVisibilityScannerPage() {
   useEffect(() => {
     if (view !== 'scanning') return;
     setScanStep(0);
-    const id = setInterval(() => setScanStep((s) => (s < 2 ? s + 1 : s)), 900);
+    const id = setInterval(() => setScanStep((s) => (s < 4 ? s + 1 : s)), 1400);
     return () => clearInterval(id);
   }, [view]);
 
@@ -252,7 +264,7 @@ export default function AIVisibilityScannerPage() {
     if (!result) return;
     const summary = [
       `AI Visibility Score — ${result.domain}: ${result.overallScore}/100 (${t.gradeLabels[result.grade]})`,
-      ...result.pillars.map((p) => `- ${t.pillarNames[p.id]}: ${p.score}/100`),
+      ...result.pillars.map((p) => `- ${t.pillarNames[p.id]}: ${p.skipped ? t.na : `${p.score}/100`}`),
     ].join('\n');
     try {
       await navigator.clipboard.writeText(summary);
@@ -388,15 +400,21 @@ export default function AIVisibilityScannerPage() {
             )}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
+          <style>{`.aivs-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}@media(max-width:900px){.aivs-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.aivs-grid{grid-template-columns:1fr}}`}</style>
+          <div className="aivs-grid">
             {result.pillars.map((p) => (
               <div key={p.id} style={{ ...card, borderRadius: 12, padding: 18 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <span style={{ fontSize: 14, fontWeight: 700, color: BRAND.ink }}>{t.pillarNames[p.id]}</span>
-                  <span style={{ fontSize: 14, fontWeight: 800, color: scoreColor(p.score) }}>{p.score}/100</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: BRAND.ink }}>
+                    {t.pillarNames[p.id]}
+                    {p.id === 'mentions' && !p.skipped && (
+                      <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 800, letterSpacing: '0.06em', color: '#ef4444', border: '1px solid #fecaca', borderRadius: 75, padding: '1px 6px', verticalAlign: 'middle' }}>● {t.liveBadge}</span>
+                    )}
+                  </span>
+                  <span style={{ fontSize: 14, fontWeight: 800, color: p.skipped ? '#64748b' : scoreColor(p.score), whiteSpace: 'nowrap' }}>{p.skipped ? t.na : `${p.score}/100`}</span>
                 </div>
                 <div style={{ height: 6, width: '100%', backgroundColor: '#e2e8f0', borderRadius: 999, overflow: 'hidden', marginBottom: 12 }}>
-                  <div style={{ height: '100%', width: `${p.score}%`, backgroundColor: scoreColor(p.score), transition: 'width 0.5s ease' }} />
+                  <div style={{ height: '100%', width: p.skipped ? '0%' : `${p.score}%`, backgroundColor: scoreColor(p.score), transition: 'width 0.5s ease' }} />
                 </div>
                 <ul style={{ margin: 0, paddingLeft: 16, fontSize: 13, color: BRAND.body, lineHeight: 1.5 }}>
                   {p.findings.map((f, i) => <li key={i} style={{ marginBottom: 4 }}>{f}</li>)}
