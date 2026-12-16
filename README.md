@@ -22,6 +22,16 @@ block into a GHL **Custom JS/HTML** element, save, publish.
 - app/page.tsx: the UI (EN/ES toggle, ?lang=es, GHL auto-resize + scroll)
 - next.config.ts: allows GHL to show it in an iframe
 
-## Scoring weights
-Crawlers & llms.txt 25% · Schema 30% · Authority 20% · Content clarity 25%
+## Scoring
+45 checks in 6 pillars. Each check stores its status and evidence (EN/ES).
+Crawler access 15% · Structured data 20% · Trust 15% · Answer-ready content 15% · Local presence 15% · Live AI mentions 20%
+Each pillar is 0-100, then weighted. If the live AI test can't run it shows N/A, isn't scored, and the other five are re-weighted.
+"+X pts" on a fix = overall-score points that fix is worth.
+
+## Live AI Mentions (needs a key)
+Set in Vercel > Project > Settings > Environment Variables, then redeploy:
+- `OPENAI_API_KEY` (ChatGPT test, Responses API + web search; optional `OPENAI_MODEL`, default gpt-4.1-mini)
+- `PERPLEXITY_API_KEY` (Perplexity test; optional `PERPLEXITY_MODEL`, default sonar)
+Either one works; both = 2 engines tested. Results are cached per domain for 30 min,
+and each IP gets 8 live AI tests per 10 min (the free checks always run).
 75+ = AI Ready · 50-74 = Moderate · under 50 = Needs Work

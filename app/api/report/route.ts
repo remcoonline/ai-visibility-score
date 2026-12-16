@@ -4,7 +4,7 @@ import { ghlConfigured, upsertLead } from '@/lib/ghl';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 /**
  * Lead capture: re-scans the site server-side (so numbers can't be faked),
@@ -16,8 +16,8 @@ export const maxDuration = 30;
  */
 
 const PILLAR_LABELS = {
-  en: { crawlers: 'AI Crawler Access', schema: 'Structured Data', clarity: 'Answer-Ready Content', authority: 'Trust & Entity Signals' },
-  es: { crawlers: 'Acceso de Rastreadores IA', schema: 'Datos Estructurados', clarity: 'Contenido Listo para Respuestas', authority: 'Señales de Confianza y Entidad' },
+  en: { crawlers: 'AI Crawler Access', schema: 'Structured Data', clarity: 'Answer-Ready Content', authority: 'Trust & Entity Signals', local: 'Local Presence', mentions: 'Live AI Mentions' },
+  es: { crawlers: 'Acceso de Rastreadores IA', schema: 'Datos Estructurados', clarity: 'Contenido Listo para Respuestas', authority: 'Señales de Confianza y Entidad', local: 'Presencia Local', mentions: 'Menciones en IA en Vivo' },
 } as const;
 
 const GRADE_LABELS = {
@@ -59,13 +59,14 @@ function buildFields(d: ScanResponse, lang: 'en' | 'es') {
         .join('') +
       '</ol>'
     : `<p>${esc(fixesText)}</p>`;
-  const pillarsText = d.pillars.map((p) => `${P[p.id]}: ${p.points}/${p.max}`).join('\n');
+  const shown = (p: ScanResponse['pillars'][number]) => (p.skipped ? 'N/A' : `${p.score}/100`);
+  const pillarsText = d.pillars.map((p) => `${P[p.id]}: ${shown(p)}`).join('\n');
   const pillarsHtml =
     '<table role="presentation" style="width:100%;border-collapse:collapse">' +
     d.pillars
       .map(
         (p) =>
-          `<tr><td style="padding:6px 0;font-size:14px">${esc(P[p.id])}</td><td style="padding:6px 0;text-align:right;font-weight:700;color:${color(p.score)}">${p.score}/100</td></tr>`
+          `<tr><td style="padding:6px 0;font-size:14px">${esc(P[p.id])}</td><td style="padding:6px 0;text-align:right;font-weight:700;color:${p.skipped ? '#64748b' : color(p.score)}">${shown(p)}</td></tr>`
       )
       .join('') +
     '</table>';
@@ -80,6 +81,9 @@ function buildFields(d: ScanResponse, lang: 'en' | 'es') {
     schema_score: pillar('schema'),
     authority_score: pillar('authority'),
     clarity_score: pillar('clarity'),
+    local_score: pillar('local'),
+    mentions_score: pillar('mentions'),
+    mentions_skipped: Boolean(d.pillars.find((p) => p.id === 'mentions')?.skipped),
     pillars_text: pillarsText,
     pillars_html: pillarsHtml,
     top_fixes_text: fixesText,
@@ -145,12 +149,16 @@ export async function POST(req: NextRequest) {
         ai_schema_score: String(f.schema_score),
         ai_authority_score: String(f.authority_score),
         ai_clarity_score: String(f.clarity_score),
+        ai_local_score: String(f.local_score),
+        ai_mentions_score: f.mentions_skipped ? 'N/A' : String(f.mentions_score),
         ai_top_fixes: f.top_fixes_text,
         ai_score_color: color(f.score),
         ai_crawlers_color: color(f.crawlers_score),
         ai_schema_color: color(f.schema_score),
         ai_authority_color: color(f.authority_score),
         ai_clarity_color: color(f.clarity_score),
+        ai_local_color: color(f.local_score),
+        ai_mentions_color: f.mentions_skipped ? '#64748b' : color(f.mentions_score),
         ai_report_date: new Date(f.scanned_at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'America/New_York' }),
       },
     });

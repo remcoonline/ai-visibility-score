@@ -1,25 +1,32 @@
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { parse, type HTMLElement } from 'node-html-parser';
+import { scoreLocal } from './local';
+import { runAiMentions, type MentionsResult } from './ai-mentions';
 
 /* ------------------------------------------------------------------------ *
  * AI Visibility Score v2 — evidence-based readiness scan.
  *
- * 4 pillars, 100 points, 37 checks. Every check returns a status
+ * 6 pillars, 45 checks. Every check returns a status
  * (pass / partial / fail / unknown), the points it earned, and the
  * evidence it measured. "unknown" means we could not measure it; it is
  * left out of the total instead of being guessed.
  *
- *   crawlers   AI crawler access          25 pts
- *   schema     Structured data            25 pts
- *   clarity    Answer-ready content       30 pts
- *   authority  Trust & entity signals     20 pts
+ *   crawlers   AI crawler access          15%
+ *   schema     Structured data            20%
+ *   clarity    Answer-ready content       15%
+ *   authority  Trust & entity signals     15%
+ *   local      Local presence             15%
+ *   mentions   Live AI mentions           20%  (needs an AI key)
+ *
+ * Each pillar is scored 0-100 from its checks, then weighted. A pillar that
+ * could not run is "skipped": shown as N/A and the others are re-weighted.
  *
  * Pillar ids are kept from v1 so the GoHighLevel custom fields keep working.
  * ------------------------------------------------------------------------ */
 
 export type Lang = 'en' | 'es';
-export type PillarId = 'crawlers' | 'schema' | 'clarity' | 'authority';
+export type PillarId = 'crawlers' | 'schema' | 'clarity' | 'authority' | 'local' | 'mentions';
 export type CheckStatus = 'pass' | 'partial' | 'fail' | 'unknown';
 
 export interface CheckResult {
@@ -36,12 +43,12 @@ export interface PillarResult {
   id: PillarId;
   /** 0-100 percentage, used for bars, colors and GHL fields */
   score: number;
-  points: number;
-  max: number;
   status: 'pass' | 'warn' | 'fail';
   checks: CheckResult[];
   /** v1 compatibility: one line per check */
   findings: string[];
+  /** true when nothing in the pillar could be measured (e.g. no AI key): excluded from the overall score */
+  skipped?: boolean;
 }
 
 export interface ScanResponse {
@@ -57,7 +64,7 @@ export interface ScanResponse {
   passed: number;
   totalChecks: number;
   pillars: PillarResult[];
-  recommendations: { priority: 'high' | 'medium' | 'low'; title: string; detail: string; checkId: string; pointsAvailable: number }[];
+  recommendations: { priority: 'high' | 'medium' | 'low'; title: string; detail: string; checkId: string; /** overall-score points this fix is worth */ pointsAvailable: number }[];
 }
 
 export type ScanResult =
@@ -202,10 +209,45 @@ const CATALOG: Record<string, { label: T; fix: T }> = {
     label: { en: 'Images described with alt text', es: 'Imágenes descritas con texto alt' },
     fix: { en: 'Give every image an alt attribute (descriptive, or alt="" if purely decorative).', es: 'Dale a cada imagen un atributo alt (descriptivo, o alt="" si es decorativa).' },
   },
+  // Pillar 5: local presence
+  local_schema: {
+    label: { en: 'Local business schema', es: 'Schema de negocio local' },
+    fix: { en: 'Add LocalBusiness (or a subtype) schema with your address, phone and service area.', es: 'Agrega schema LocalBusiness (o un subtipo) con tu dirección, teléfono y zona de servicio.' },
+  },
+  local_address: {
+    label: { en: 'Business address AI can read', es: 'Dirección del negocio legible para la IA' },
+    fix: { en: 'Put your address or service area in your business schema, not only in the page text.', es: 'Pon tu dirección o zona de servicio en el schema de tu negocio, no solo en el texto de la página.' },
+  },
+  local_phone: {
+    label: { en: 'Phone number AI can read', es: 'Teléfono legible para la IA' },
+    fix: { en: 'Publish your phone in schema (telephone) and as a click-to-call tel: link.', es: 'Publica tu teléfono en el schema (telephone) y como enlace tel: para llamar.' },
+  },
+  local_nap: {
+    label: { en: 'Phone and city match between schema and page', es: 'Teléfono y ciudad coinciden entre schema y página' },
+    fix: { en: 'Use identical name, address and phone in your schema, footer and directory listings.', es: 'Usa el mismo nombre, dirección y teléfono en el schema, el pie de página y los directorios.' },
+  },
+  local_gbp: {
+    label: { en: 'Google Business Profile linked', es: 'Perfil de Negocio de Google enlazado' },
+    fix: { en: 'Link your Google Maps / Business Profile from the site and from schema sameAs.', es: 'Enlaza tu Perfil de Negocio de Google o Google Maps desde el sitio y desde sameAs en el schema.' },
+  },
+  local_reviews: {
+    label: { en: 'Reviews and star ratings', es: 'Reseñas y calificaciones' },
+    fix: { en: 'Link your real Google, Yelp or BBB reviews, and mark up genuine ratings with review schema.', es: 'Enlaza tus reseñas reales de Google, Yelp o BBB, y marca las calificaciones genuinas con schema de reseñas.' },
+  },
+  // Pillar 6: live AI mentions
+  ai_recommended: {
+    label: { en: 'Recommended by AI engines in your area', es: 'Recomendado por motores de IA en tu zona' },
+    fix: { en: 'Build citations, reviews and local content so AI engines name you when buyers ask.', es: 'Consigue citas, reseñas y contenido local para que los motores de IA te nombren cuando pregunten los clientes.' },
+  },
+  ai_recognized: {
+    label: { en: 'AI can identify your business', es: 'La IA puede identificar tu negocio' },
+    fix: { en: 'Describe your business the same way on your site, Google profile and directories so AI can identify it.', es: 'Describe tu negocio igual en tu sitio, perfil de Google y directorios para que la IA pueda identificarlo.' },
+  },
 };
 
-const PILLAR_ORDER: PillarId[] = ['crawlers', 'schema', 'clarity', 'authority'];
-const PILLAR_MAX: Record<PillarId, number> = { crawlers: 25, schema: 25, clarity: 30, authority: 20 };
+const PILLAR_ORDER: PillarId[] = ['crawlers', 'schema', 'authority', 'clarity', 'local', 'mentions'];
+/** Overall weights (sum 100). Skipped pillars are dropped and the rest re-normalized. */
+export const WEIGHTS: Record<PillarId, number> = { crawlers: 15, schema: 20, authority: 15, clarity: 15, local: 15, mentions: 20 };
 
 /* ------------------------------- network --------------------------------- */
 
@@ -447,7 +489,38 @@ function mk(lang: Lang, id: string, status: CheckStatus, max: number, evidence: 
 
 /* --------------------------------- scan ---------------------------------- */
 
-export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<ScanResult> {
+/** Turns the live AI answers into two scored checks (60 = recommended, 40 = recognized). */
+function mentionChecks(lang: Lang, m: MentionsResult | null): CheckResult[] {
+  const L = (en: string, es: string) => (lang === 'es' ? es : en);
+  if (!m || m.testedEngines.length === 0) {
+    const why = !m
+      ? L('Live AI test limit reached for now. Scan again in a few minutes.', 'Límite de pruebas de IA alcanzado por ahora. Analiza de nuevo en unos minutos.')
+      : !m.configured
+        ? L('The live AI test is not connected yet, so this is not scored.', 'La prueba de IA en vivo aún no está conectada, así que no se califica.')
+        : L('AI engines did not respond in time, so this is not scored.', 'Los motores de IA no respondieron a tiempo, así que no se califica.');
+    return [mk(lang, 'ai_recommended', 'unknown', 60, why), mk(lang, 'ai_recognized', 'unknown', 40, why)];
+  }
+  const and = L(' and ', ' y ');
+  const query = L(
+    `"best ${m.category || 'providers'}${m.where ? ` in ${m.where}` : ''}"`,
+    `"mejores ${m.category || 'proveedores'}${m.where ? ` en ${m.where}` : ''}"`
+  );
+  const missed = m.testedEngines.filter((e) => !m.recommendedBy.includes(e));
+  const instead = m.competitors.length ? L(` Named instead: ${m.competitors.slice(0, 3).join(', ')}.`, ` Nombró en su lugar: ${m.competitors.slice(0, 3).join(', ')}.`) : '';
+  const recommended = !m.recommendedBy.length
+    ? mk(lang, 'ai_recommended', 'fail', 60, L(`${missed.join(and)} did not recommend you for ${query}.`, `${missed.join(and)} no te recomendó para ${query}.`) + instead)
+    : missed.length
+      ? mk(lang, 'ai_recommended', 'partial', 60, L(`${m.recommendedBy.join(and)} recommended you for ${query}; ${missed.join(and)} did not.`, `${m.recommendedBy.join(and)} te recomendó para ${query}; ${missed.join(and)} no.`) + instead, Math.round((60 * m.recommendedBy.length) / m.testedEngines.length))
+      : mk(lang, 'ai_recommended', 'pass', 60, L(`${m.recommendedBy.join(and)} recommended you for ${query}.`, `${m.recommendedBy.join(and)} te recomendó para ${query}.`));
+  const recognized = m.recognized === null
+    ? mk(lang, 'ai_recognized', 'unknown', 40, L('The AI engine did not answer this question in time.', 'El motor de IA no respondió esta pregunta a tiempo.'))
+    : m.recognized
+      ? mk(lang, 'ai_recognized', 'pass', 40, L(`AI described you as: ${m.service}`, `La IA te describió como: ${m.service}`))
+      : mk(lang, 'ai_recognized', 'fail', 40, L('AI could not confidently identify your business by name.', 'La IA no pudo identificar tu negocio por su nombre con certeza.'));
+  return [recommended, recognized];
+}
+
+export async function runScan(rawUrl: string, langIn: string = 'en', opts: { aiAllowed?: boolean } = {}): Promise<ScanResult> {
   const lang: Lang = langIn === 'es' ? 'es' : 'en';
   const L = (en: string, es: string) => (lang === 'es' ? es : en);
   const started = Date.now();
@@ -836,41 +909,56 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
             : mk(lang, 'image_alt', 'fail', 2, L(`Only ${withAlt}/${imgs.length} images have alt text`, `Solo ${withAlt}/${imgs.length} imágenes con texto alt`))
     );
 
+    /* ================= Pillar 5: local presence ================= */
+    const localResult = scoreLocal(lang, html, text, nodes);
+    const local = localResult.checks.map((c) => mk(lang, c.id, c.status, c.max, c.evidence, c.points));
+
+    /* ================= Pillar 6: live AI mentions ================= */
+    const description = [titleText, metaDesc, h1s[0] || ''].filter(Boolean).join(' | ').slice(0, 600) || text.slice(0, 600);
+    const mentions = mentionChecks(
+      lang,
+      opts.aiAllowed === false ? null : await runAiMentions({ domain: finalUrl.hostname, ...localResult.info, description })
+    );
+
     /* ---------- totals ---------- */
-    const byPillar: Record<PillarId, CheckResult[]> = { crawlers, schema, clarity, authority };
+    const byPillar: Record<PillarId, CheckResult[]> = { crawlers, schema, clarity, authority, local, mentions };
+    const measuredMax = (checks: CheckResult[]) => checks.reduce((sum, c) => sum + (c.status === 'unknown' ? 0 : c.max), 0);
     const pillars: PillarResult[] = PILLAR_ORDER.map((id) => {
       const checks = byPillar[id];
-      const measured = checks.filter((c) => c.status !== 'unknown');
-      const rawMax = measured.reduce((s, c) => s + c.max, 0);
-      const rawPts = measured.reduce((s, c) => s + c.points, 0);
-      const max = PILLAR_MAX[id];
-      const points = rawMax ? Math.round((rawPts / rawMax) * max) : 0;
-      const score = Math.round((points / max) * 100);
+      const max = measuredMax(checks);
+      const score = max ? Math.round((checks.reduce((sum, c) => sum + c.points, 0) / max) * 100) : 0;
       return {
         id,
         score,
-        points,
-        max,
-        status: score >= 75 ? 'pass' : score >= 50 ? 'warn' : 'fail',
+        status: !max ? 'warn' : score >= 75 ? 'pass' : score >= 50 ? 'warn' : 'fail',
         checks,
         findings: checks.map((c) => `${c.label}: ${c.evidence}`),
+        ...(max ? {} : { skipped: true }),
       };
     });
-    const overallScore = Math.max(0, Math.min(100, pillars.reduce((s, p) => s + p.points, 0)));
+    const counted = pillars.filter((p) => !p.skipped);
+    const weightSum = counted.reduce((sum, p) => sum + WEIGHTS[p.id], 0);
+    const overallScore = Math.round(counted.reduce((sum, p) => sum + p.score * WEIGHTS[p.id], 0) / weightSum);
     const grade: ScanResponse['grade'] = overallScore >= 75 ? 'AI Ready' : overallScore >= 50 ? 'Moderate' : 'Needs Work';
-    const allChecks = pillars.flatMap((p) => p.checks);
+    const countedChecks = counted.flatMap((p) => p.checks);
 
-    const recommendations = allChecks
-      .filter((c) => c.status === 'fail' || c.status === 'partial')
-      .map((c) => ({ c, lost: c.max - c.points }))
-      .sort((a, b) => b.lost - a.lost)
-      .map(({ c, lost }) => ({
-        priority: (lost >= 4 ? 'high' : lost >= 2 ? 'medium' : 'low') as 'high' | 'medium' | 'low',
-        title: c.fix as string,
-        detail: `${c.label} — ${c.evidence}`,
-        checkId: c.id,
-        pointsAvailable: lost,
-      }));
+    const recommendations = counted
+      .flatMap((p) => {
+        const max = measuredMax(p.checks);
+        return p.checks
+          .filter((c) => c.status === 'fail' || c.status === 'partial')
+          .map((c) => {
+            const weighted = Number((((c.max - c.points) / max) * WEIGHTS[p.id]).toFixed(2));
+            return {
+              priority: (weighted >= 2 ? 'high' : weighted >= 1 ? 'medium' : 'low') as 'high' | 'medium' | 'low',
+              title: c.fix as string,
+              detail: `${c.label} — ${c.evidence}`,
+              checkId: c.id,
+              pointsAvailable: Number(((weighted / weightSum) * 100).toFixed(1)),
+            };
+          });
+      })
+      .sort((a, b) => b.pointsAvailable - a.pointsAvailable);
 
     const data: ScanResponse = {
       version: 2,
@@ -882,8 +970,8 @@ export async function runScan(rawUrl: string, langIn: string = 'en'): Promise<Sc
       scannedAt: new Date().toISOString(),
       durationMs: Date.now() - started,
       filesScanned: files,
-      passed: allChecks.filter((c) => c.status === 'pass').length,
-      totalChecks: allChecks.length,
+      passed: countedChecks.filter((c) => c.status === 'pass').length,
+      totalChecks: countedChecks.length,
       pillars,
       recommendations,
     };

@@ -4,12 +4,12 @@ import React, { useEffect, useRef, useState } from 'react';
 
 type Lang = 'en' | 'es';
 type ViewState = 'idle' | 'scanning' | 'results';
-type PillarId = 'crawlers' | 'schema' | 'clarity' | 'authority';
+type PillarId = 'crawlers' | 'schema' | 'authority' | 'clarity' | 'local' | 'mentions';
 type Grade = 'AI Ready' | 'Moderate' | 'Needs Work';
 type CheckStatus = 'pass' | 'partial' | 'fail' | 'unknown';
 
 interface CheckResult { id: string; label: string; status: CheckStatus; points: number; max: number; evidence: string; fix?: string }
-interface PillarResult { id: PillarId; score: number; points: number; max: number; status: 'pass' | 'warn' | 'fail'; checks: CheckResult[] }
+interface PillarResult { id: PillarId; score: number; status: 'pass' | 'warn' | 'fail'; checks: CheckResult[]; skipped?: boolean }
 interface ScanResponse {
   url: string;
   domain: string;
@@ -32,7 +32,7 @@ const COPY = {
     title: 'AI Visibility Score',
     subtitle: 'See how easily ChatGPT, Perplexity, Claude, and Google AI Overviews can crawl, understand, and cite your website.',
     aeo: 'Stop guessing how AI sees your business. Get an instant Answer Engine Optimization (AEO) readiness score with exact, point-by-point evidence from your live site.',
-    subnote: 'Real-time site audit · Takes ~10 seconds',
+    subnote: 'Real-time site audit · Takes ~20 seconds',
     placeholder: 'Enter your website URL (e.g. yoursite.com)',
     cta: 'Run Free Scan',
     scanningTitle: 'Auditing AI Search Readiness...',
@@ -41,6 +41,8 @@ const COPY = {
       'Reading llms.txt, sitemap and JSON-LD structured data...',
       'Testing headings, direct answers and FAQ content...',
       'Verifying trust signals: HTTPS, canonical, about & contact pages...',
+      'Checking local presence: address, phone, Google profile & reviews...',
+      'Calculating your score and top fixes...',
     ],
     gradeLabels: { 'AI Ready': 'AI Ready', Moderate: 'Moderate Visibility', 'Needs Work': 'Needs Optimization' } as Record<Grade, string>,
     pillarNames: {
@@ -48,15 +50,22 @@ const COPY = {
       schema: 'Structured Data',
       clarity: 'Answer-Ready Content',
       authority: 'Trust & Entity Signals',
+      local: 'Local Presence',
+      mentions: 'Live AI Mentions',
     } as Record<PillarId, string>,
     pillarDesc: {
       crawlers: 'Can ChatGPT, Claude, Perplexity, Gemini and Bing read your site?',
       schema: 'The machine-readable facts about your business that engines can verify.',
       clarity: 'Is your page written the way AI engines quote answers?',
       authority: 'Signals that prove a real, trustworthy company stands behind the site.',
+      local: 'Can AI confirm where you work and how to reach you?',
+      mentions: 'Do AI engines name you when buyers ask who to hire?',
     } as Record<PillarId, string>,
     status: { pass: 'Pass', partial: 'Partial', fail: 'Fail', unknown: 'Not measured' } as Record<CheckStatus, string>,
     summaryLine: (p: number, t: number, f: number, s: string) => `${p} of ${t} checks passed · ${f} files scanned in ${s}s`,
+    na: 'N/A',
+    liveBadge: 'LIVE',
+    checksPassed: (p: number, n: number) => `${p} of ${n} passed`,
     priority: { high: 'HIGH', medium: 'MEDIUM', low: 'LOW' },
     recsTitle: 'Start with these fixes',
     pts: 'pts',
@@ -92,7 +101,7 @@ const COPY = {
     title: 'Puntaje de Visibilidad IA',
     subtitle: 'Descubre qué tan fácil pueden rastrear, comprender y citar tu sitio web ChatGPT, Perplexity, Claude y Google AI.',
     aeo: 'Deja de adivinar cómo te ve la IA. Obtén al instante tu puntaje de preparación AEO (Answer Engine Optimization) con evidencia exacta, punto por punto, de tu sitio en vivo.',
-    subnote: 'Auditoría en tiempo real · Toma ~10 segundos',
+    subnote: 'Auditoría en tiempo real · Toma ~20 segundos',
     placeholder: 'Ingresa tu sitio web (ej. tusitio.com)',
     cta: 'Analizar Gratis',
     scanningTitle: 'Auditando preparación para motores de IA...',
@@ -101,6 +110,8 @@ const COPY = {
       'Leyendo llms.txt, sitemap y datos estructurados JSON-LD...',
       'Evaluando encabezados, respuestas directas y preguntas frecuentes...',
       'Verificando señales de confianza: HTTPS, canónica, páginas de nosotros y contacto...',
+      'Revisando presencia local: dirección, teléfono, perfil de Google y reseñas...',
+      'Calculando tu puntaje y las mejoras principales...',
     ],
     gradeLabels: { 'AI Ready': 'Listo para IA', Moderate: 'Visibilidad Moderada', 'Needs Work': 'Necesita Optimización' } as Record<Grade, string>,
     pillarNames: {
@@ -108,15 +119,22 @@ const COPY = {
       schema: 'Datos Estructurados',
       clarity: 'Contenido Listo para Respuestas',
       authority: 'Señales de Confianza y Entidad',
+      local: 'Presencia Local',
+      mentions: 'Menciones en IA en Vivo',
     } as Record<PillarId, string>,
     pillarDesc: {
       crawlers: '¿Pueden ChatGPT, Claude, Perplexity, Gemini y Bing leer tu sitio?',
       schema: 'Los datos legibles por máquina sobre tu negocio que los motores pueden verificar.',
       clarity: '¿Tu página está escrita como los motores de IA citan respuestas?',
       authority: 'Señales que prueban que una empresa real y confiable respalda el sitio.',
+      local: '¿Puede la IA confirmar dónde trabajas y cómo contactarte?',
+      mentions: '¿Te nombran los motores de IA cuando preguntan a quién contratar?',
     } as Record<PillarId, string>,
     status: { pass: 'Aprobado', partial: 'Parcial', fail: 'Falla', unknown: 'No medido' } as Record<CheckStatus, string>,
     summaryLine: (p: number, t: number, f: number, s: string) => `${p} de ${t} pruebas aprobadas · ${f} archivos analizados en ${s}s`,
+    na: 'N/D',
+    liveBadge: 'EN VIVO',
+    checksPassed: (p: number, n: number) => `${p} de ${n} aprobadas`,
     priority: { high: 'ALTA', medium: 'MEDIA', low: 'BAJA' },
     recsTitle: 'Empieza por estas mejoras',
     pts: 'pts',
@@ -221,7 +239,7 @@ export default function AIVisibilityScannerPage() {
   useEffect(() => {
     if (view !== 'scanning') return;
     setScanStep(0);
-    const id = setInterval(() => setScanStep((s) => (s < 3 ? s + 1 : s)), 1100);
+    const id = setInterval(() => setScanStep((s) => Math.min(s + 1, COPY.en.scanSteps.length - 1)), 1300);
     return () => clearInterval(id);
   }, [view]);
 
@@ -314,7 +332,7 @@ export default function AIVisibilityScannerPage() {
     const summary = [
       `AI Visibility Score — ${result.domain}: ${result.overallScore}/100 (${t.gradeLabels[result.grade]})`,
       t.summaryLine(result.passed, result.totalChecks, result.filesScanned.length, (result.durationMs / 1000).toFixed(1)),
-      ...result.pillars.map((p) => `- ${t.pillarNames[p.id]}: ${p.points}/${p.max}`),
+      ...result.pillars.map((p) => `- ${t.pillarNames[p.id]}: ${p.skipped ? t.na : `${p.score}/100`}`),
       ...result.recommendations.slice(0, 3).map((r, i) => `${i + 1}. ${r.title}`),
     ].join('\n');
     try {
@@ -334,6 +352,8 @@ export default function AIVisibilityScannerPage() {
         color: '#ffffff',
         fontFamily: FONT,
         padding: '28px 24px 36px',
+        maxWidth: 740,
+        margin: '0 auto',
         borderRadius: 16,
       }}
     >
@@ -491,24 +511,35 @@ export default function AIVisibilityScannerPage() {
             )}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <style>{`.aivs-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row dense;gap:12px}.aivs-open{grid-column:1/-1}.aivs-toggle:focus-visible{outline:2px solid #FCBF49;outline-offset:6px;border-radius:6px}@media(max-width:560px){.aivs-grid{grid-template-columns:minmax(0,1fr)}}`}</style>
+          <div className="aivs-grid">
             {result.pillars.map((p) => {
-              const open = openPillars[p.id] ?? p.checks.some((c) => c.status !== 'pass');
+              const open = openPillars[p.id] ?? false;
               return (
-                <div key={p.id} style={{ ...card, borderRadius: 12, padding: 18 }}>
+                <div key={p.id} className={open ? 'aivs-open' : undefined} style={{ ...card, borderRadius: 12, padding: 18 }}>
                   <button
                     type="button"
+                    className="aivs-toggle"
                     onClick={() => setOpenPillars({ ...openPillars, [p.id]: !open })}
                     aria-expanded={open}
-                    style={{ all: 'unset', cursor: 'pointer', display: 'block', width: '100%' }}
+                    style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', textAlign: 'left', cursor: 'pointer', display: 'block', width: '100%' }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 6 }}>
-                      <span style={{ fontSize: 15, fontWeight: 700, color: BRAND.ink }}>{open ? '▾' : '▸'} {t.pillarNames[p.id]}</span>
-                      <span style={{ fontSize: 15, fontWeight: 800, color: scoreColor(p.score), whiteSpace: 'nowrap' }}>{p.points} / {p.max}</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginBottom: 6 }}>
+                      <span style={{ fontSize: 15, fontWeight: 700, color: BRAND.ink }}>
+                        {t.pillarNames[p.id]}
+                        {p.id === 'mentions' && !p.skipped && (
+                          <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 800, letterSpacing: '0.06em', color: '#dc2626', border: '1px solid #fecaca', borderRadius: 75, padding: '1px 6px', verticalAlign: 'middle' }}>● {t.liveBadge}</span>
+                        )}
+                      </span>
+                      <span style={{ fontSize: 15, fontWeight: 800, color: p.skipped ? '#64748b' : scoreColor(p.score), whiteSpace: 'nowrap' }}>{p.skipped ? t.na : `${p.score}/100`}</span>
                     </div>
-                    <div style={{ fontSize: 12.5, color: '#64748b', marginBottom: 10 }}>{t.pillarDesc[p.id]}</div>
+                    <div style={{ fontSize: 12.5, color: '#64748b', marginBottom: 10 }}>{p.skipped ? p.checks[0].evidence : t.pillarDesc[p.id]}</div>
                     <div style={{ height: 6, width: '100%', backgroundColor: '#e2e8f0', borderRadius: 999, overflow: 'hidden' }}>
-                      <div style={{ height: '100%', width: `${p.score}%`, backgroundColor: scoreColor(p.score), transition: 'width 0.5s ease' }} />
+                      <div style={{ height: '100%', width: p.skipped ? '0%' : `${p.score}%`, backgroundColor: scoreColor(p.score), transition: 'width 0.5s ease' }} />
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 10, fontSize: 12.5, color: BRAND.body }}>
+                      <span>{p.skipped ? t.status.unknown : t.checksPassed(p.checks.filter((c) => c.status === 'pass').length, p.checks.length)}</span>
+                      <span style={{ fontWeight: 700, color: BRAND.ink }}>{open ? `▴ ${t.hideChecks}` : `▾ ${t.showChecks}`}</span>
                     </div>
                   </button>
                   {open && (
@@ -519,7 +550,7 @@ export default function AIVisibilityScannerPage() {
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                               <span style={{ fontSize: 13.5, fontWeight: 700, color: BRAND.ink }}>{c.label}</span>
-                              <span style={{ fontSize: 11.5, fontWeight: 700, color: statusColor[c.status], whiteSpace: 'nowrap' }}>{t.status[c.status]} · {c.points}/{c.max}</span>
+                              <span style={{ fontSize: 11.5, fontWeight: 700, color: statusColor[c.status], whiteSpace: 'nowrap' }}>{t.status[c.status]}</span>
                             </div>
                             <div style={{ fontSize: 12.5, color: BRAND.body, marginTop: 2, overflowWrap: 'anywhere' }}>{c.evidence}</div>
                             {c.fix && <div style={{ fontSize: 12.5, color: BRAND.ink, marginTop: 4 }}><b>{t.fixLabel}:</b> {c.fix}</div>}
