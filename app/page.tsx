@@ -16,13 +16,14 @@ interface ScanResponse {
   scannedAt: string;
   pillars: PillarResult[];
   recommendations: { priority: 'high' | 'medium' | 'low'; title: string; detail: string }[];
+  llmsDraft?: string;
 }
 
 const COPY = {
   en: {
     badge: 'FREE AI SEARCH & GEO AUDIT',
     title: 'AI Visibility Score',
-    subtitle: 'See how easily ChatGPT, Perplexity, Claude, and Google AI Overviews can crawl, understand, and cite your website.',
+    subtitle: 'See how easily ChatGPT, Gemini, Perplexity, Claude and Google AI Overviews can crawl, understand and cite your website.',
     aeo: 'Stop guessing how AI sees your business. Get an instant Answer Engine Optimization (AEO) readiness score with exact, point-by-point evidence from your live site.',
     subnote: 'Real-time site audit · Takes ~10 seconds',
     placeholder: 'Enter your website URL (e.g. yoursite.com)',
@@ -46,6 +47,20 @@ const COPY = {
     copiedBtn: 'Copied!',
     resetBtn: 'Scan Another URL',
     errorDefault: 'Could not scan that URL. Please check the domain and try again.',
+    llms: {
+      title: 'Your free llms.txt, ready to publish',
+      sub: 'We built this from your page. Check it, edit anything that is wrong, then upload it as llms.txt at the root of your site (yoursite.com/llms.txt).',
+      copy: 'Copy llms.txt', copied: 'Copied!', download: 'Download file',
+    },
+    next: {
+      readyTitle: 'Your site is ready for AI. Next question: does ChatGPT actually name you?',
+      readySub: 'This score shows AI can read your site. It does not show whether AI recommends you. On a free strategy call we test real customer questions in ChatGPT, Gemini and Perplexity for your business.',
+      readyCta: 'Book My Free Visibility Check',
+      fixTitle: 'Want these fixes done for you?',
+      fixSub: 'We fix the items below for you (schema, llms.txt, crawler access, page structure) and re-scan until your site is AI Ready.',
+      fixCta: 'Book a Free Strategy Call',
+      call: 'or call',
+    },
     lead: {
       title: 'Email me this report',
       sub: 'Get the full report with your score and top fixes sent to your inbox.',
@@ -64,7 +79,7 @@ const COPY = {
   es: {
     badge: 'AUDITORÍA GRATUITA DE VISIBILIDAD IA',
     title: 'Puntaje de Visibilidad IA',
-    subtitle: 'Descubre qué tan fácil pueden rastrear, comprender y citar tu sitio web ChatGPT, Perplexity, Claude y Google AI.',
+    subtitle: 'Descubre qué tan fácil pueden rastrear, comprender y citar tu sitio web ChatGPT, Gemini, Perplexity, Claude y Google AI Overviews.',
     aeo: 'Deja de adivinar cómo te ve la IA. Obtén al instante tu puntaje de preparación AEO (Answer Engine Optimization) con evidencia exacta, punto por punto, de tu sitio en vivo.',
     subnote: 'Auditoría en tiempo real · Toma ~10 segundos',
     placeholder: 'Ingresa tu sitio web (ej. tusitio.com)',
@@ -88,6 +103,20 @@ const COPY = {
     copiedBtn: '¡Copiado!',
     resetBtn: 'Analizar Otro Sitio',
     errorDefault: 'No se pudo analizar esa URL. Verifica el dominio e intenta de nuevo.',
+    llms: {
+      title: 'Tu llms.txt gratis, listo para publicar',
+      sub: 'Lo creamos a partir de tu página. Revísalo, corrige lo que no esté bien y súbelo como llms.txt en la raíz de tu sitio (tusitio.com/llms.txt).',
+      copy: 'Copiar llms.txt', copied: '¡Copiado!', download: 'Descargar archivo',
+    },
+    next: {
+      readyTitle: 'Tu sitio está listo para la IA. Siguiente pregunta: ¿ChatGPT realmente te menciona?',
+      readySub: 'Este puntaje muestra que la IA puede leer tu sitio. No muestra si la IA te recomienda. En una llamada de estrategia gratis probamos preguntas reales de clientes en ChatGPT, Gemini y Perplexity para tu negocio.',
+      readyCta: 'Reservar Mi Revisión Gratis',
+      fixTitle: '¿Quieres que hagamos estas mejoras por ti?',
+      fixSub: 'Corregimos los puntos de abajo por ti (schema, llms.txt, acceso de rastreadores, estructura de la página) y volvemos a analizar hasta que tu sitio esté Listo para IA.',
+      fixCta: 'Reservar Llamada de Estrategia Gratis',
+      call: 'o llama al',
+    },
     lead: {
       title: 'Envíame este reporte',
       sub: 'Recibe el reporte completo con tu puntaje y las mejoras prioritarias en tu correo.',
@@ -117,6 +146,8 @@ function formatUsPhone(raw: string) {
 const isUsPhone = (v: string) => /^[2-9]\d{2}[2-9]\d{6}$/.test(v.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''));
 const isEmail = (v: string) => /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(v.trim());
 const SITE = 'https://aileadfinders.com';
+const BOOKING_URL = 'https://api.leadconnectorhq.com/widget/bookings/ai-lead-finders';
+const PHONE = { label: '908-332-9330', tel: '+19083329330' };
 
 const BRAND = { navy: '#000723', navy2: '#031126', gold: '#FCBF49', ink: '#003049', body: '#344054', light: '#F0F3F4' };
 const FONT = 'Roboto, Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -133,6 +164,7 @@ export default function AIVisibilityScannerPage() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ScanResponse | null>(null);
   const [copied, setCopied] = useState(false);
+  const [llmsCopied, setLlmsCopied] = useState(false);
   const [lead, setLead] = useState({ firstName: '', lastName: '', email: '', phone: '', c1: false, c2: false, hp: '' });
   const [leadErr, setLeadErr] = useState<string | null>(null);
   const [leadState, setLeadState] = useState<'idle' | 'sending' | 'sent'>('idle');
@@ -263,6 +295,27 @@ export default function AIVisibilityScannerPage() {
     }
   };
 
+  const handleCopyLlms = async () => {
+    if (!result?.llmsDraft) return;
+    try {
+      await navigator.clipboard.writeText(result.llmsDraft);
+      setLlmsCopied(true);
+      setTimeout(() => setLlmsCopied(false), 2000);
+    } catch {
+      /* clipboard blocked */
+    }
+  };
+
+  const handleDownloadLlms = () => {
+    if (!result?.llmsDraft) return;
+    const href = URL.createObjectURL(new Blob([result.llmsDraft], { type: 'text/plain;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = 'llms.txt';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  };
+
   return (
     <div
       ref={containerRef}
@@ -353,39 +406,17 @@ export default function AIVisibilityScannerPage() {
             </div>
           </div>
 
-          <div style={{ ...card, padding: 24, border: `2px solid ${BRAND.gold}`, boxShadow: '0 10px 30px rgba(252,191,73,0.18)' }}>
-            {leadState === 'sent' ? (
-              <p role="status" style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#047857', textAlign: 'center' }}>✓ {t.lead.done}</p>
-            ) : (
-              <form onSubmit={handleSendReport} noValidate>
-                <h3 style={{ margin: '0 0 4px', fontSize: 20, fontWeight: 500, color: BRAND.ink }}>{t.lead.title}</h3>
-                <p style={{ margin: '0 0 16px', fontSize: 14, color: BRAND.body }}>{t.lead.sub}</p>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-                  <label><span style={labelStyle}>{t.lead.first} *</span>
-                    <input style={inputStyle} value={lead.firstName} autoComplete="given-name" onChange={(e) => setLead({ ...lead, firstName: e.target.value })} /></label>
-                  <label><span style={labelStyle}>{t.lead.last}</span>
-                    <input style={inputStyle} value={lead.lastName} autoComplete="family-name" onChange={(e) => setLead({ ...lead, lastName: e.target.value })} /></label>
-                  <label><span style={labelStyle}>{t.lead.email} *</span>
-                    <input style={inputStyle} type="email" inputMode="email" autoComplete="email" placeholder={t.lead.emailPh} value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })} /></label>
-                  <label><span style={labelStyle}>{t.lead.phone} *</span>
-                    <input style={inputStyle} type="tel" inputMode="tel" autoComplete="tel-national" placeholder={t.lead.phonePh} value={lead.phone} onChange={(e) => setLead({ ...lead, phone: formatUsPhone(e.target.value) })} /></label>
-                </div>
-                <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={lead.hp} onChange={(e) => setLead({ ...lead, hp: e.target.value })} style={{ position: 'absolute', left: -9999, width: 1, height: 1, opacity: 0 }} />
-                {[['c1', t.lead.consent1], ['c2', t.lead.consent2]].map(([k, txt]) => (
-                  <label key={k} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: 12, fontSize: 11.5, lineHeight: 1.45, color: BRAND.body, cursor: 'pointer' }}>
-                    <input type="checkbox" style={{ marginTop: 2 }} checked={lead[k as 'c1' | 'c2']} onChange={(e) => setLead({ ...lead, [k]: e.target.checked })} />
-                    <span>{txt}</span>
-                  </label>
-                ))}
-                {leadErr && <p role="alert" style={{ margin: '12px 0 0', fontSize: 13, color: '#dc2626', fontWeight: 600 }}>{leadErr}</p>}
-                <button type="submit" disabled={leadState === 'sending'} style={{ marginTop: 14, width: '100%', padding: '13px 18px', fontSize: 15, fontWeight: 700, borderRadius: 75, border: 'none', backgroundColor: BRAND.gold, color: BRAND.navy2, cursor: leadState === 'sending' ? 'wait' : 'pointer', opacity: leadState === 'sending' ? 0.7 : 1 }}>
-                  {leadState === 'sending' ? t.lead.sending : t.lead.send}
-                </button>
-                <p style={{ margin: '10px 0 0', fontSize: 11.5, textAlign: 'center', color: '#64748b' }}>
-                  <a href={`${SITE}/privacy-policy`} target="_blank" rel="noopener" style={{ color: '#475569' }}>{t.lead.privacy}</a> | <a href={`${SITE}/terms-and-conditions`} target="_blank" rel="noopener" style={{ color: '#475569' }}>{t.lead.terms}</a>
-                </p>
-              </form>
-            )}
+          <div style={{ ...card, background: 'rgba(252,191,73,0.08)', border: `1px solid ${BRAND.gold}`, color: '#fff', padding: 20, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+            <div style={{ flex: '1 1 320px' }}>
+              <div style={{ fontSize: 16, fontWeight: 700, color: BRAND.gold, marginBottom: 4 }}>{result.overallScore >= 75 ? t.next.readyTitle : t.next.fixTitle}</div>
+              <div style={{ fontSize: 13.5, lineHeight: 1.55, color: '#cbd5e1' }}>{result.overallScore >= 75 ? t.next.readySub : t.next.fixSub}</div>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+              <a href={BOOKING_URL} target="_blank" rel="noopener" style={{ padding: '12px 20px', fontSize: 14, fontWeight: 700, borderRadius: 75, backgroundColor: BRAND.gold, color: BRAND.navy2, textDecoration: 'none', whiteSpace: 'nowrap' }}>
+                {result.overallScore >= 75 ? t.next.readyCta : t.next.fixCta}
+              </a>
+              <span style={{ fontSize: 12, color: '#cbd5e1' }}>{t.next.call} <a href={`tel:${PHONE.tel}`} target="_top" style={{ color: BRAND.gold }}>{PHONE.label}</a></span>
+            </div>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
@@ -421,6 +452,58 @@ export default function AIVisibilityScannerPage() {
               </div>
             </div>
           )}
+
+          {result.llmsDraft && (
+            <div style={{ ...card, borderRadius: 12, padding: 20 }}>
+              <h3 style={{ fontSize: 16, fontWeight: 700, margin: '0 0 4px', color: BRAND.ink }}>{t.llms.title}</h3>
+              <p style={{ margin: '0 0 12px', fontSize: 13, color: BRAND.body, lineHeight: 1.5 }}>{t.llms.sub}</p>
+              <textarea readOnly value={result.llmsDraft} aria-label="llms.txt" rows={Math.min(18, result.llmsDraft.split('\n').length + 1)} style={{ width: '100%', boxSizing: 'border-box', fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontSize: 12, lineHeight: 1.5, padding: 12, borderRadius: 9, border: '1px solid #e2e8f0', background: '#f8fafc', color: BRAND.navy2, resize: 'vertical' }} />
+              <div style={{ display: 'flex', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+                <button type="button" onClick={handleCopyLlms} style={{ padding: '10px 16px', fontSize: 13, fontWeight: 700, borderRadius: 75, border: 'none', backgroundColor: BRAND.gold, color: BRAND.navy2, cursor: 'pointer' }}>
+                  {llmsCopied ? t.llms.copied : t.llms.copy}
+                </button>
+                <button type="button" onClick={handleDownloadLlms} style={{ padding: '10px 16px', fontSize: 13, fontWeight: 600, borderRadius: 75, border: `1px solid ${BRAND.ink}`, backgroundColor: 'transparent', color: BRAND.ink, cursor: 'pointer' }}>
+                  {t.llms.download}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div style={{ ...card, padding: 24, border: `2px solid ${BRAND.gold}`, boxShadow: '0 10px 30px rgba(252,191,73,0.18)' }}>
+            {leadState === 'sent' ? (
+              <p role="status" style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#047857', textAlign: 'center' }}>✓ {t.lead.done}</p>
+            ) : (
+              <form onSubmit={handleSendReport} noValidate>
+                <h3 style={{ margin: '0 0 4px', fontSize: 20, fontWeight: 500, color: BRAND.ink }}>{t.lead.title}</h3>
+                <p style={{ margin: '0 0 16px', fontSize: 14, color: BRAND.body }}>{t.lead.sub}</p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+                  <label><span style={labelStyle}>{t.lead.first} *</span>
+                    <input style={inputStyle} value={lead.firstName} autoComplete="given-name" onChange={(e) => setLead({ ...lead, firstName: e.target.value })} /></label>
+                  <label><span style={labelStyle}>{t.lead.last}</span>
+                    <input style={inputStyle} value={lead.lastName} autoComplete="family-name" onChange={(e) => setLead({ ...lead, lastName: e.target.value })} /></label>
+                  <label><span style={labelStyle}>{t.lead.email} *</span>
+                    <input style={inputStyle} type="email" inputMode="email" autoComplete="email" placeholder={t.lead.emailPh} value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })} /></label>
+                  <label><span style={labelStyle}>{t.lead.phone} *</span>
+                    <input style={inputStyle} type="tel" inputMode="tel" autoComplete="tel-national" placeholder={t.lead.phonePh} value={lead.phone} onChange={(e) => setLead({ ...lead, phone: formatUsPhone(e.target.value) })} /></label>
+                </div>
+                <input tabIndex={-1} autoComplete="off" aria-hidden="true" value={lead.hp} onChange={(e) => setLead({ ...lead, hp: e.target.value })} style={{ position: 'absolute', left: -9999, width: 1, height: 1, opacity: 0 }} />
+                {[['c1', t.lead.consent1], ['c2', t.lead.consent2]].map(([k, txt]) => (
+                  <label key={k} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: 12, fontSize: 11.5, lineHeight: 1.45, color: BRAND.body, cursor: 'pointer' }}>
+                    <input type="checkbox" style={{ marginTop: 2 }} checked={lead[k as 'c1' | 'c2']} onChange={(e) => setLead({ ...lead, [k]: e.target.checked })} />
+                    <span>{txt}</span>
+                  </label>
+                ))}
+                {leadErr && <p role="alert" style={{ margin: '12px 0 0', fontSize: 13, color: '#dc2626', fontWeight: 600 }}>{leadErr}</p>}
+                <button type="submit" disabled={leadState === 'sending'} style={{ marginTop: 14, width: '100%', padding: '13px 18px', fontSize: 15, fontWeight: 700, borderRadius: 75, border: 'none', backgroundColor: BRAND.gold, color: BRAND.navy2, cursor: leadState === 'sending' ? 'wait' : 'pointer', opacity: leadState === 'sending' ? 0.7 : 1 }}>
+                  {leadState === 'sending' ? t.lead.sending : t.lead.send}
+                </button>
+                <p style={{ margin: '10px 0 0', fontSize: 11.5, textAlign: 'center', color: '#64748b' }}>
+                  <a href={`${SITE}/privacy-policy`} target="_blank" rel="noopener" style={{ color: '#475569' }}>{t.lead.privacy}</a> | <a href={`${SITE}/terms-and-conditions`} target="_blank" rel="noopener" style={{ color: '#475569' }}>{t.lead.terms}</a>
+                </p>
+              </form>
+            )}
+          </div>
+
         </div>
       )}
     </div>

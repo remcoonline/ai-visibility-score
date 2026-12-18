@@ -1,7 +1,7 @@
 # AI Visibility Score: Next.js app (AI Lead Finders)
 
 Free lead-magnet scanner: scores a website 0-100 on how well AI engines
-(ChatGPT, Claude, Perplexity, Google AI) can crawl, understand and cite it.
+(ChatGPT, Gemini, Perplexity, Claude, Google AI Overviews) can crawl, understand and cite it.
 
 ## Deploy to Vercel (2 minutes)
 1. Unzip, open a terminal in this folder.

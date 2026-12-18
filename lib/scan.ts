@@ -17,6 +17,8 @@ export interface ScanResponse {
   scannedAt: string;
   pillars: PillarResult[];
   recommendations: { priority: 'high' | 'medium' | 'low'; title: string; detail: string }[];
+  /** Ready-to-publish llms.txt draft, only when the site has none. */
+  llmsDraft?: string;
 }
 
 const AI_BOTS = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'PerplexityBot', 'Google-Extended'];
@@ -151,6 +153,101 @@ function extractJsonLd(html: string): Record<string, unknown>[] {
 }
 
 const clamp = (n: number) => Math.max(0, Math.min(100, n));
+
+const decodeEntities = (s: string) =>
+  s
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+
+const stripTags = (s: string) => decodeEntities(s.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+
+function metaContent(html: string, attr: 'name' | 'property', key: string): string {
+  const re = new RegExp(`<meta[^>]*${attr}=["']${key}["'][^>]*>`, 'i');
+  const tag = html.match(re)?.[0];
+  const content = tag?.match(/content=["']([^"']*)["']/i)?.[1];
+  return content ? decodeEntities(content).trim() : '';
+}
+
+const firstString = (v: unknown): string => {
+  if (typeof v === 'string') return v.trim();
+  if (Array.isArray(v)) return firstString(v[0]);
+  return '';
+};
+
+/**
+ * Builds a starter llms.txt (https://llmstxt.org format) from what the page already says:
+ * business name, summary, contact facts from JSON-LD, main sections and internal links.
+ */
+function buildLlmsDraft(html: string, pageUrl: URL, schemas: Record<string, unknown>[]): string {
+  const biz =
+    schemas.find((s) => /Organization|LocalBusiness|Service|Agent|Business|Store/i.test(String(s['@type'] ?? ''))) ?? {};
+  const title = stripTags(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '');
+  const name =
+    firstString(biz['name']) ||
+    metaContent(html, 'property', 'og:site_name') ||
+    title.split(/\s[|\-–—:]\s/)[0] ||
+    pageUrl.hostname.replace(/^www\./, '');
+  const summary =
+    firstString(biz['description']) || metaContent(html, 'name', 'description') || metaContent(html, 'property', 'og:description');
+
+  const facts: string[] = [];
+  const phone = firstString(biz['telephone']);
+  if (phone) facts.push(`- Phone: ${phone}`);
+  const email = firstString(biz['email']);
+  if (email) facts.push(`- Email: ${email}`);
+  const addr = biz['address'] as Record<string, unknown> | undefined;
+  if (addr && typeof addr === 'object') {
+    const parts = ['streetAddress', 'addressLocality', 'addressRegion', 'postalCode'].map((k) => firstString(addr[k])).filter(Boolean);
+    if (parts.length) facts.push(`- Address: ${parts.join(', ')}`);
+  }
+  const area = biz['areaServed'];
+  const areaText = Array.isArray(area)
+    ? area.map((a) => (typeof a === 'string' ? a : firstString((a as Record<string, unknown>)?.['name']))).filter(Boolean).join(', ')
+    : typeof area === 'string'
+      ? area
+      : firstString((area as Record<string, unknown> | undefined)?.['name']);
+  if (areaText) facts.push(`- Service area: ${areaText}`);
+  facts.push(`- Website: ${pageUrl.origin}/`);
+
+  const h2s = Array.from(html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>/gi))
+    .map((m) => stripTags(m[1]))
+    .filter((t) => t.length > 2 && t.length < 120);
+  const topics = Array.from(new Set(h2s)).slice(0, 12);
+
+  const links = new Map<string, string>();
+  for (const m of html.matchAll(/<a\b[^>]*href=["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const text = stripTags(m[2]);
+    if (!text || text.length > 60) continue;
+    try {
+      const u = new URL(decodeEntities(m[1]), pageUrl);
+      if (u.hostname.replace(/^www\./, '') !== pageUrl.hostname.replace(/^www\./, '')) continue;
+      if (!/^https?:$/.test(u.protocol) || /\.(png|jpe?g|gif|svg|webp|pdf|css|js)$/i.test(u.pathname)) continue;
+      u.hash = '';
+      const key = u.toString();
+      if (key !== `${pageUrl.origin}/` && !links.has(key)) links.set(key, text);
+    } catch {
+      /* skip bad hrefs */
+    }
+    if (links.size >= 15) break;
+  }
+
+  const profiles = schemas
+    .flatMap((s) => (Array.isArray(s['sameAs']) ? s['sameAs'] : s['sameAs'] ? [s['sameAs']] : []))
+    .filter((v): v is string => typeof v === 'string' && /^https?:\/\//.test(v));
+
+  const out: string[] = [`# ${name}`, ''];
+  if (summary) out.push(`> ${summary}`, '');
+  out.push('## Key facts', ...facts, '');
+  if (topics.length) out.push('## What this site covers', ...topics.map((t) => `- ${t}`), '');
+  out.push('## Main pages', `- [Home](${pageUrl.origin}/)`, ...Array.from(links, ([u, t]) => `- [${t}](${u})`), '');
+  if (profiles.length) out.push('## Official profiles', ...Array.from(new Set(profiles)).slice(0, 8).map((p) => `- ${p}`), '');
+  return out.join('\n').trim() + '\n';
+}
 
 export type ScanResult =
   | { ok: true; status: 200; data: ScanResponse }
@@ -357,6 +454,7 @@ export async function runScan(rawUrl: string): Promise<ScanResult> {
       scannedAt: new Date().toISOString(),
       pillars,
       recommendations,
+      ...(hasLlmsTxt ? {} : { llmsDraft: buildLlmsDraft(html, finalUrl, schemas) }),
     };
     return { ok: true, status: 200, data: payload };
   } catch {
